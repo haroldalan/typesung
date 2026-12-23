@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readTitle } from '../src/shared/names';
+import { mayBeSong, readTitle } from '../src/shared/names';
 const cases: [string, string, string, string][] = [
   ["NewJeans (뉴진스) 'Super Shy' Official MV", 'HYBE LABELS', 'Super Shy', 'NewJeans'],
   ["aespa 에스파 'Whiplash' MV", 'SMTOWN', 'Whiplash', 'aespa'],
@@ -36,4 +36,14 @@ describe('readTitle', () => {
   it('reads "Song / Artist"', () => { expect(readTitle('夜に駆ける / YOASOBI', 'Ayase / YOASOBI').names[0]).toEqual({ title: '夜に駆ける', artists: ['YOASOBI', 'Ayase'] }); });
   it('leaves the slash in a name alone', () => { expect(readTitle('AC/DC - Thunderstruck (Official Video)', 'acdcVEVO').names[0]).toMatchObject({ title: 'Thunderstruck', artists: ['AC/DC', 'acdc'] }); });
   it('knows other performances', () => expect(readTitle('Adele - Hello (Live at the NRJ Awards)', 'AdeleVEVO').altered).toBe(true));
+});
+
+describe('songs filed under something other than Music', () => {
+  const info = (title: string, category = 'Entertainment') => ({ id: 'x', title, author: 'Some TV', seconds: 250, category, live: false, artistChannel: false, captions: [] });
+  const may = (title: string) => mayBeSong(info(title), readTitle(title, 'Some TV'));
+  it('are known by "Video Song" and the like in their titles', () => {
+    for (const t of ['Paper Moon Video Song | Some Film 2 | A Star | A Composer', 'Paper Moon Full Video Song | Some Film', 'Paper Moon - Lyrical Video | Some Film', 'Paper Moon Full Song (Audio) | Some Film', 'Paper Moon Lyrical Song | Some Film']) expect(may(t), t).toBe(true);
+    expect(readTitle('Paper Moon Video Song | Some Film 2 | A Star', 'Some TV').names[0].title).toBe('Paper Moon');
+  });
+  it('and other videos still are not', () => { for (const t of ['Some Film 2 Trailer | A Star', 'Paper Moon Video Song Reaction | Some TV', 'Making of Paper Moon Video Song', 'A day at the film studio | Vlog', 'Lyrical miracles in cooking']) expect(may(t), t).toBe(false); });
 });

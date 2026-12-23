@@ -104,7 +104,15 @@ export function singer(artist: string, title: string): string {
 const wordy = (c: Copy) => c.lines.filter((l) => l.text).length >= 4;
 
 interface Fitted { copy: Copy; lines: Copy['lines']; fit: Found['fit'] }
-export function choose(copies: Copy[], info: VideoInfo, named: Named, captions: Caption[] | null): Fitted | 'captions' | null {
+/**
+ * A lyric video is the recording from its first second, with a few seconds more or less at its end: seven
+ * were measured against their recordings, 3 to 6 s apart in length; six began within 0.4 s of them, and the seventh
+ * (0.8 s) was too repetitive to be sure of. A film's
+ * cut of a song is not: those began anywhere from 0.6 s to 4 s later, and only captions can place them.
+ */
+const TAIL = 6;
+/** `loose`: nobody has a copy that surely fits; one that very likely does will do. */
+export function choose(copies: Copy[], info: VideoInfo, named: Named, captions: Caption[] | null, loose = false): Fitted | 'captions' | null {
   const same = copies.filter(wordy).map((c) => ({ ...c, score: c.exactVideo ? 2 : sameSong(c, named.names) })).filter((c) => c.score > 0);
   if (!same.length) return null;
   const exact = same.find((c) => c.exactVideo);
@@ -117,6 +125,11 @@ export function choose(copies: Copy[], info: VideoInfo, named: Named, captions: 
     if (near.length) { const c = agreed(near); return { copy: c, lines: c.lines, fit: 'length' }; }
     // A copy a little longer or shorter, an album's fade: only where nobody has one that fits.
     if (named.audio) { const c2 = pool.filter((c) => c.seconds !== null && Math.abs(c.seconds - info.seconds) <= 3); if (c2.length) { const c = agreed(c2); return { copy: c, lines: c.lines, fit: 'length' }; } }
+  }
+  if (loose) {
+    if (!named.lyric || named.altered || (captions && sungCaptions(captions).length >= 8)) return null;
+    const c = pool.filter((c) => c.seconds !== null && Math.abs(c.seconds - info.seconds) <= TAIL);
+    return c.length ? { copy: agreed(c), lines: agreed(c).lines, fit: 'length' } : null;
   }
   if (!captions) return info.captions.length ? 'captions' : null;
   const tries = [...pool].sort((a, b) => b.score - a.score).slice(0, 6);
@@ -215,7 +228,7 @@ const lastly = (info: VideoInfo, names: Name[], fresh = false) => once(`${info.i
   return { copies, missed };
 });
 
-export async function find(info: VideoInfo, captions: { own: Caption[] | null; auto: boolean; sung: boolean; lang: string } | null, how: { refused?: Marks[]; fresh?: boolean; /** The listener says it is a song. */ sure?: boolean } = {}): Promise<Answer> {
+export async function find(info: VideoInfo, captions: { own: Caption[] | null; auto: boolean; sung: boolean; lang: string; /** The player wouldn't give them: a copy that needed them may still fit. */ unread?: boolean } | null, how: { refused?: Marks[]; fresh?: boolean; /** The listener says it is a song. */ sure?: boolean } = {}): Promise<Answer> {
   const read = readTitle(info.title, info.author);
   if (!how.sure && !mayBeSong(info, read)) return { none: 'not a song' };
   const { names, ...asked } = await gather(info, read, how.fresh), named = { ...read, names };
@@ -238,6 +251,7 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
     missed += more.missed; copies = copies.concat(allowed(more.copies));
     const c = choose(allowed(more.copies), info, named, heard);
     if (c === 'captions') { if (!latin) return { needsCaptions: true }; got = latin; } else got = c && !(latin && spelled(c)) ? c : latin;
+    for (const from of [asked.ytm, asked.unison, more.copies]) if (!got) { const near = choose(allowed(from), info, named, heard, true); if (near && near !== 'captions') got = near; }
   }
   if (got) {
     got = withWords(got, copies, named);
@@ -255,7 +269,7 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
       const lines = captionsAsLyrics(captions.own, info);
       if (lines && !refused(lines)) return { found: await dress({ title: named.names[0].title, artist: named.names[0].artists[0] ?? info.author, lines: finish(lines, info.seconds), fit: 'captions-text', credit: null }, captions.lang) };
     }
-    return { none: copies.length ? 'no copy fits this video' : 'no lyrics found', ...(missed ? { unsure: true } : {}) };
+    return { none: copies.length ? 'no copy fits this video' : 'no lyrics found', ...(missed || captions?.unread ? { unsure: true } : {}) };
   }
   const lines = finish(got.lines, info.seconds);
   if (lines.length < 4) return { none: 'too few lines' };

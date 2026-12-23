@@ -3,7 +3,7 @@ import { markTab, startToolbar } from '../src/background/toolbar';
 import { answer, type Kept, type Question, type Store } from '../src/background/answers';
 
 /** Goes up when songs are matched better: what was kept before, "none" above all, is asked again. */
-const KEEP = 'v4:';
+const KEEP = 'v5:';
 const store: Store = {
   async get(id) { return (await chrome.storage.local.get(KEEP + id))[KEEP + id] as Kept | undefined; },
   async set(id, k) { await tidy(); await chrome.storage.local.set({ [KEEP + id]: k }); },

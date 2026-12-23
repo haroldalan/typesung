@@ -57,6 +57,25 @@ describe('looking a song up', () => {
     const a: any = await find(info(), null); expect(a.found.credit.name).toContain('YouTube Music'); expect(a.found.lines[0].text).toBe('a music lantern 0');
     expect(a.found.lines[1].words.map((w: any) => w.text.trim())).toEqual(['a', 'music', 'lantern', '1']); expect(a.found.lines[1].words[2].start).toBeCloseTo(14, 1);
   });
+  it('takes a recording a few seconds longer or shorter for a lyric video, which begins with it, and for nothing else', async () => {
+    const at = async (title: string, seconds: number, more: Partial<VideoInfo> = {}, caps: any = null) => { sites(async () => none(), async () => none(), music(theirs)); return await find({ ...info(), title, seconds, ...more }, caps) as any; };
+    for (const s of [196, 204, 206]) { const a = await at('The Test Pattern - Paper Lanterns (Lyric Video)', s); expect(a.found?.lines[0].start, String(s)).toBe(9); expect(a.found.fit).toBe('length'); }
+    expect(await at('The Test Pattern - Paper Lanterns (Lyric Video)', 212)).toHaveProperty('none');
+    // A film's cut may begin with a scene: four seconds off is worse than nothing.
+    expect(await at('The Test Pattern - Paper Lanterns (Video Song)', 204)).toHaveProperty('none');
+    expect(await at('The Test Pattern - Paper Lanterns (Live) Lyrics', 204)).toHaveProperty('none');
+    // Another song of that length, whatever the video is.
+    expect(await at('The Test Pattern - Silver Morning (Lyric Video)', 204)).toHaveProperty('none');
+  });
+  it('and not where the captions are other words', async () => {
+    const own = Array.from({ length: 12 }, (_, i) => ({ start: 5 + i * 5.3, end: 8 + i * 5.3, text: `quite another thing said here ${'abcdefghijkl'[i]}` })), track = { id: 'en', lang: 'en', auto: true };
+    sites(async () => none(), async () => none(), music(theirs));
+    const v = { ...info(), title: 'The Test Pattern - Paper Lanterns (Lyric Video)', seconds: 204, captions: [track] };
+    expect(await find(v, null)).toEqual({ needsCaptions: true });
+    expect(await find(v, { own, auto: true, sung: true, lang: 'en' })).toHaveProperty('none');
+    // Nothing but "[Music]" says nothing against it.
+    expect(await find(v, { own: own.map((c) => ({ ...c, text: '[Music]' })), auto: true, sung: true, lang: 'en' })).toHaveProperty('found');
+  });
   it('looks up what does not look like a song only when the listener says it is one', async () => {
     const v = () => ({ ...info(), title: 'Paper Lanterns - The Test Pattern', category: 'People', artistChannel: false });
     sites(async () => none(), async () => none(), music(theirs)); expect(await find(v(), null)).toEqual({ none: 'not a song' }); expect(asked).toEqual([]);
@@ -68,6 +87,14 @@ describe('looking a song up', () => {
     expect((await find(v(), null) as any).found.credit.name).toBe('LRCLIB');
     sites(async () => none(), async () => none(), music(theirs));
     expect((await find(v(), null) as any).found.credit.name).toContain('YouTube Music');
+  });
+  it('is not sure of "none" when the player would not give the captions a copy needed', async () => {
+    // YouTube Music's copy runs 20 s longer than the video: only the video's captions can say where it lies.
+    const v = () => ({ ...info(), captions: [{ id: '.en', lang: 'en', auto: false }] }), caps = { own: [], auto: false, sung: true, lang: 'en' };
+    sites(async () => none(), async () => none(), music(theirs, { clock: '3:40' }));
+    expect(await find(v(), null)).toEqual({ needsCaptions: true });
+    expect(await find(v(), { ...caps, unread: true })).toMatchObject({ none: 'no copy fits this video', unsure: true });
+    expect(await find(v(), caps)).not.toHaveProperty('unsure');
   });
   it('offers other words, not another copy of the ones refused', async () => {
     const copy = (words: string, duration: number) => ({ trackName: 'Paper Lanterns', artistName: 'The Test Pattern', duration, syncedLyrics: lrc.replaceAll('paper lantern', words) });

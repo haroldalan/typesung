@@ -16,13 +16,15 @@ export interface Named {
   not: boolean;
   /** The title is shaped like a song's. */
   songlike: boolean;
+  /** A lyric video: the recording itself, under words. */
+  lyric: boolean;
 }
 
 const NOT = /\b(reacts?|reaction|tutorial|lesson|how to (?:play|sing)|cover by|karaoke tutorial|interview|behind the (?:scenes|song)|making of|making film|teaser|trailer|preview|review|explained|analysis|ranking|ranked|tier list|playlist|full album|megamix|mashup|compilation|podcast|vlog|episode|unboxing|instrumental|type beat|1 hour|10 hours?)\b|\ub9ac\uc561\uc158|\ud2f0\uc800|\uba54\uc774\ud0b9/i;
 const WRITTEN = /\b(?:lyrics?|lyric video|karaoke|colou?r coded|han\/?rom\/?eng|with lyrics)\b|\uac00\uc0ac|\u6b4c\u8a5e|\u6b4c\u8bcd/i;
 const AUDIO = /\b(?:official audio|audio|visuali[sz]er|static)\b/i;
 const ALTERED = /\b(?:live|concert|acoustic|remix|sped[- ]?up|slowed|reverb|nightcore|8d|cover|unplugged|session|tour|stage|inkigayo|music bank|m ?countdown|show!? ?music ?core|fancam|a ?cappella|piano version|demo)\b|\u76f4\u64ae|\ucee4\ubc84|\uc9c1\ucea0|\ub77c\uc774\ube0c/i;
-const SONG = /\b(?:official (?:music )?(?:video|audio|mv|m\/v|lyric video|visuali[sz]er)|music video|m\/?v|mv|lyrics?|audio|visuali[sz]er|feat\.?|ft\.?|prod\.?)\b|\uac00\uc0ac|\u6b4c\u8a5e/i;
+const SONG = /\b(?:(?:full |official )?(?:video|audio|lyrical|title|film|movie) songs?|full song|song video|lyrical video|official (?:music )?(?:video|audio|mv|m\/v|lyric video|visuali[sz]er)|music video|m\/?v|mv|lyrics?|audio|visuali[sz]er|feat\.?|ft\.?|prod\.?)\b|\uac00\uc0ac|\u6b4c\u8a5e/i;
 
 /** Words that only say what kind of upload it is. */
 const JUNK = /\b(?:official|music|lyrics?|video|audio|visuali[sz]er|mv|m\/v|m v|hd|hq|4k|8k|uhd|1080p|60 ?fps|full song|full video|video song|lyrical|letra|performance (?:video|ver(?:sion)?\.?)|dance practice|explicit|clean|clip officiel|clip|videoclip oficial|video oficial|videoclip|remastered(?: \d{4})?|color coded|han\/?rom\/?eng|with|not a|\d{4} remaster)\b|\uac00\uc0ac|\u6b4c\u8a5e|\u6b4c\u8bcd|\ubba4\uc9c1\ube44\ub514\uc624/gi;
@@ -62,7 +64,7 @@ function twice(names: Name[]): Name[] {
 }
 
 export function readTitle(raw: string, author: string): Named {
-  const flags = { written: WRITTEN.test(raw), audio: AUDIO.test(raw) || / - Topic$/i.test(author), altered: ALTERED.test(raw), not: NOT.test(raw), songlike: SONG.test(raw) || / - Topic$/i.test(author) || /VEVO$/i.test(author) };
+  const flags = { written: WRITTEN.test(raw), audio: AUDIO.test(raw) || / - Topic$/i.test(author), altered: ALTERED.test(raw), not: NOT.test(raw), lyric: /\blyric(?:s|al)?\b/i.test(raw), songlike: SONG.test(raw) || / - Topic$/i.test(author) || /VEVO$/i.test(author) };
   const names: Name[] = [];
   const add = (title: string, artists: string[]) => {
     const t = dropFeat(title); if (!t) return;
