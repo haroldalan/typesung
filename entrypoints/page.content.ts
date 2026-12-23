@@ -14,11 +14,13 @@ export default defineContentScript({
       const r = player()?.getPlayerResponse?.();
       const d = r?.videoDetails;
       if (!d?.videoId) return null;
-      const owner = document.querySelector('ytd-watch-metadata ytd-video-owner-renderer');
-      const badge = (owner as any)?.data?.badges?.some?.((b: any) => /ARTIST/.test(b?.metadataBadgeRenderer?.style ?? '')) ?? false;
+      // The page is filled in after the player, and holds the last video's channel until then.
+      const owner = (document.querySelector('ytd-watch-metadata ytd-video-owner-renderer') as any)?.data;
+      const ownerKnown = !!owner && owner.navigationEndpoint?.browseEndpoint?.browseId === d.channelId;
+      const badge = ownerKnown && /VERIFIED_ARTIST/.test(JSON.stringify(owner.badges ?? []));
       return {
         id: d.videoId, title: d.title ?? '', author: d.author ?? '', seconds: Number(d.lengthSeconds) || 0,
-        category: r.microformat?.playerMicroformatRenderer?.category ?? null, live: !!d.isLiveContent && !!d.isLive, artistChannel: badge || !!owner?.querySelector('.badge-style-type-verified-artist'),
+        category: r.microformat?.playerMicroformatRenderer?.category ?? null, live: !!d.isLiveContent && !!d.isLive, artistChannel: badge, ownerKnown,
         captions: (r.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? []).map((c: any) => ({ id: c.vssId, lang: c.languageCode, auto: c.kind === 'asr' })),
       };
     }

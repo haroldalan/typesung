@@ -7,6 +7,8 @@ export interface VideoInfo {
   category: string | null; live: boolean;
   /** YouTube marks the channel as an artist's own. */
   artistChannel: boolean;
+  /** The page has said whose channel it is. */
+  ownerKnown?: boolean;
   captions: CaptionTrack[];
 }
 export interface Caption { start: number; end: number; text: string }

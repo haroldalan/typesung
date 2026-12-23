@@ -27,7 +27,7 @@ const ease = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3.2);
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const RING = 5;
 /** The share of a word that may be hidden and leave it readable. */
-const READS = 0.33;
+const READS = 0.27;
 
 /** The reading of a line, without the words that were in our letters already. */
 function reading(line: Line): string {
@@ -330,12 +330,12 @@ export class Stage {
     const mx = Math.max(W * 0.05, (W - H * 2.2) / 2), my = H * 0.08;
     const cinema = this.o.look === 'cinema';
     const rnd = seeded(this.o.song.id + s.key + 'place');
-    const free = s.kind === 'whisper' || s.kind === 'title' || !film;
+    const free = s.kind === 'whisper' || !film;
     let best = { score: -1e9, x: 0, y: 0, scale: 1, set: s.settings[0] };
     for (const set of s.settings) for (const scale of free || s.kind === 'echo' || set.foot ? [1] : [1, 0.8, 0.62]) {
       const noteH = set.note && !s.latin ? s.noteGap + set.note.h : 0;
       const w = set.block.w * scale, h = (set.block.h + set.copies * 2 * set.copyStep) * scale;
-      const side = !set.foot && (s.kind === 'lockup' || scale < 1 || set !== s.settings[0] || (s.kind === 'whisper' && !cinema));
+      const side = !set.foot && (s.kind === 'lockup' || (s.kind === 'title' && film) || scale < 1 || set !== s.settings[0] || (s.kind === 'whisper' && !cinema));
       const xs = s.kind === 'title' && this.o.song.picture === 'still' ? [W * 0.535] : side ? [mx, (W - w) / 2, W - mx - w] : [(W - w) / 2];
       const mids = set.foot ? [0.84, 0.76, 0.16] : s.kind === 'whisper' ? (cinema ? [0.78, 0.5, 0.24] : [0.8, 0.66, 0.2]) : [0.28, 0.36, 0.44, 0.52, 0.6, 0.7];
       const words = set.block.pieces, all = words.reduce((a, p) => a + p.w * p.h, 0) || 1;
@@ -569,8 +569,9 @@ export class Stage {
     const x = opening ? 0.5 - w - 0.035 : 0.5 - w / 2;
     return { box: [x, 0.5 - h / 2, w, h], crop: this.stillCrop(), on: k };
   }
-  get motion() { return this.eyes.motion; }
+  get quiet() { return this.eyes.quiet; }
+  get moving() { return this.eyes.moving; }
   /** For the test bench. */
-  peek() { return { ...this.stats, t: this.now(), people: this.eyes.people, sure: this.eyes.sure, hue: this.eyes.hue.map((x) => +x.toFixed(2)), motion: this.eyes.motion, pulse: this.ears.pulse, level: this.ears.level, plan: this.plan.map((p) => p.kind).join(','), units: this.o.song.lines.slice(0, 3).map((l) => units(l.text)) }; }
+  peek() { return { ...this.stats, t: this.now(), people: this.eyes.people, sure: this.eyes.sure, hue: this.eyes.hue.map((x) => +x.toFixed(2)), quiet: +this.eyes.quiet.toFixed(1), moving: +this.eyes.moving.toFixed(1), pulse: this.ears.pulse, level: this.ears.level, plan: this.plan.map((p) => p.kind).join(','), units: this.o.song.lines.slice(0, 3).map((l) => units(l.text)) }; }
 }
 void hsl; export type { VoiceName };

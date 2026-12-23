@@ -61,7 +61,7 @@ export class Session {
   private player: HTMLElement | null = null;
   private watchAd: MutationObserver | null = null;
   private controls = new Controls({ set: (p) => this.set(p), nudge: (d) => this.setNudge(d) }, () => ({ settings: this.settings, found: this.found, nudge: this.nudge, why: this.why, look: this.look() }));
-  private still = 0;
+  private guessedStill = false;
 
   async start() {
     this.settings = await load();
@@ -86,11 +86,10 @@ export class Session {
     if (!id || (this.info?.id === id && (this.found || this.why))) { this.apply(); return; }
     const run = ++this.run;
     this.clear();
-    let info: VideoInfo | null = null;
-    for (let i = 0; i < 20 && run === this.run; i++) {
+    let info: VideoInfo | null = null, met = 0;
+    for (let i = 0; i < 32 && run === this.run; i++) {
       info = await ask<VideoInfo>('info');
-      if (info?.id === id) break;
-      info = null;
+      if (info?.id === id) { if (info.category === 'Music' || info.ownerKnown || ++met > 12) break; } else info = null;
       await new Promise((r) => setTimeout(r, 250));
     }
     if (!info || run !== this.run) return;
@@ -159,7 +158,7 @@ export class Session {
     try {
       await loadFonts(`${song.title} ${song.artist} ${song.lines.map((l) => l.text + (l.romanized ?? '')).join(' ')}`, (f) => chrome.runtime.getURL(`/fonts/${f}` as any));
       if (run !== this.run || this.stage || !this.settings.on || this.ad()) return;
-      this.still = 0;
+      this.guessedStill = false;
       this.stage = new Stage({ host: this.player!, video, song, look, matteUrl: chrome.runtime.getURL('/matte.html'), before: this.player!.querySelector('.html5-video-container')?.nextSibling, onDead: () => { this.stage = null; document.documentElement.classList.remove('lv-live'); } });
       this.stage.offset = this.nudge;
       if (!this.settings.readings) this.stage.setReadings(false);
@@ -195,9 +194,10 @@ export class Session {
     const flexy = document.querySelector('ytd-watch-flexy');
     if (document.documentElement.classList.contains('lv-on') && performance.now() - this.widenedAt < 7000 && flexy && !flexy.hasAttribute('theater') && !flexy.hasAttribute('fullscreen')) { this.widened = true; sizeButton(); setTimeout(() => dispatchEvent(new Event('resize')), 60); }
     const s = this.stage;
-    if (!s || s.song.picture !== 'film' || this.player?.querySelector('video')?.paused) return;
-    this.still = s.motion < 0.012 ? this.still + 1 : 0;
-    if (this.still >= 5) s.setPicture('still');
+    if (!s || this.player?.querySelector('video')?.paused) return;
+    if (s.song.picture === 'film' && s.quiet >= 3) { this.guessedStill = true; s.setPicture('still'); }
+    // It only stood still for a while: a film after all.
+    else if (this.guessedStill && s.song.picture === 'still' && s.moving >= 2) { this.guessedStill = false; s.setPicture('film'); }
   }
 
   private set(p: Partial<Settings>) { this.settings = { ...this.settings, ...p }; void save(this.settings); this.apply(); }

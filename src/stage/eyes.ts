@@ -18,6 +18,11 @@ export class Eyes {
   /** Mean change between frames; near 0: a still. */
   motion = 1;
   cutAt = -10;
+  /** Seconds the picture has stood still, and has moved. A black screen is neither. */
+  quiet = 0;
+  moving = 0;
+  private ref: Float32Array | null = null;
+  private refAt = 0;
   /** Black bars above and below that belong to the video: each one's share of its height. */
   bars = 0;
   private strip = new OffscreenCanvas(12, 120);
@@ -70,6 +75,15 @@ export class Eyes {
     }
     diff /= GW * GH;
     this.light = next;
+    // Once a second: how far has the most changed spot moved? Covers, measured: under 0.023, for all
+    // their encoder's shimmer; the stillest film: over 0.035.
+    if (next.some((l) => l > 0.12) && now - this.refAt >= 1) {
+      if (this.ref && now - this.refAt < 1.6) {
+        let most = 0; for (let i = 0; i < GW * GH; i++) most = Math.max(most, Math.abs(next[i] - this.ref[i]));
+        if (most < 0.028) { this.quiet++; this.moving = 0; } else { this.quiet = 0; if (most > 0.05) this.moving++; }
+      }
+      this.ref = next; this.refAt = now;
+    }
     if (this.seen % 4 === 0) this.findBars(v);
     const cut = !!this.before && diff > 0.13 && now - this.cutAt > 0.25;
     if (cut) this.cutAt = now;

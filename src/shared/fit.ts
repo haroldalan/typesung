@@ -57,15 +57,35 @@ export function fitToCaptions(lines: Timed[], captions: Caption[], wordsOnly = f
   const read = byText(lines, caps);
   if (!read && wordsOnly) return null;
   if (!read) { const d = byRhythm(lines, caps); return d === null ? null : lines.map(() => d); }
-  // Around each line, what most of its neighbours say: one wrong pair moves nothing, a scene in
-  // the middle of the video moves everything after it.
+  return settle(read);
+}
+
+/** The offset most of these share, and how many do. */
+function shared(ds: number[]): { d: number; n: number } {
+  let best = { d: ds[0], n: 0 };
+  for (const d of ds) { const near = ds.filter((x) => Math.abs(x - d) <= 0.5); if (near.length > best.n) best = { d: median(near), n: near.length }; }
+  return best;
+}
+
+/**
+ * One offset for the song, and another only where a run of lines agrees on it: a scene in the
+ * middle of the video moves everything after it, but a chant paired with its own next round,
+ * a few seconds off, moves nothing.
+ */
+export function settle(read: (number | null)[]): number[] | null {
   const known = read.flatMap((d, i) => (d === null ? [] : [{ i, d }]));
-  const out = lines.map((_, i) => {
-    const close = [...known].sort((a, b) => Math.abs(a.i - i) - Math.abs(b.i - i)).slice(0, 5).map((k) => k.d);
-    return median(close);
+  if (!known.length) return null;
+  const all = shared(known.map((k) => k.d));
+  const out: (number | null)[] = read.map((_, i) => {
+    const close = [...known].sort((a, b) => Math.abs(a.i - i) - Math.abs(b.i - i)).slice(0, 7).map((k) => k.d);
+    const here = shared(close);
+    return here.n >= 5 ? here.d : null;
   });
-  const off = known.filter((k) => Math.abs(k.d - out[k.i]) > 1.2).length;
-  return off > known.length * 0.35 ? null : out;
+  // Lines between two runs go with the nearer one; with no run at all, the whole song's offset.
+  const set = out.flatMap((d, i) => (d === null ? [] : [i]));
+  const full = out.map((d, i) => d ?? (set.length ? out[set.reduce((a, b) => (Math.abs(b - i) < Math.abs(a - i) ? b : a))]! : all.d));
+  const agree = known.filter((k) => Math.abs(k.d - full[k.i]) <= 1.2).length;
+  return agree < known.length * 0.6 ? null : full;
 }
 
 const base = (l: string) => l.toLowerCase().split('-')[0];

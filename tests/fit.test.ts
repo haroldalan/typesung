@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitToCaptions, pickTrack } from '../src/shared/fit';
+import { fitToCaptions, settle, pickTrack } from '../src/shared/fit';
 const words = ['amber', 'river', 'window', 'silver', 'morning', 'garden', 'thunder', 'paper', 'velvet', 'harbor', 'ember', 'lantern'];
 let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
 const song = (() => { let t = 10; return Array.from({ length: 30 }, (_, i) => { const l = { start: t, text: `${words[i % 12]} ${words[(i * 5 + 3) % 12]} ${words[(i * 7 + 1) % 12]}` }; t += 2.2 + rnd() * 3; return l; }); })();
@@ -25,4 +25,15 @@ describe('pickTrack', () => {
   const t = (lang: string, auto = false) => ({ id: lang, lang, auto });
   it('takes people\'s captions in the language sung', () => expect(pickTrack([t('en'), t('en', true), t('ko')], '뉴진스')).toMatchObject({ track: { lang: 'en', auto: false }, sung: true }));
   it('never takes a translation for the words', () => expect(pickTrack([t('en'), t('ja')], '에스파')).toMatchObject({ sung: false }) );
+});
+
+// Measured on a real music video whose chorus is a chant: pairs that slipped one round are 4.7 s out.
+it('a chant paired with its next round moves nothing', () => {
+  const real = [0, -4.8, -4.7, 0.1, -1, 0, -0.9, 0.2, 0.3, 0.2, 0.2, -4.5, -4.9, 0.3, 0.2, 0.1, 0.8, 0.2, 0.2, 0.1, 0.3, -4.7, -4.7, 0, -0.7, -0.7, 0.1, 0.3, 0.2, 0.2];
+  const got = settle(real)!;
+  expect(Math.max(...got.map((d) => Math.abs(d - 0.15)))).toBeLessThan(0.3);
+});
+it('a scene in the middle moves what follows it', () => {
+  const got = settle([...Array(12).fill(8), ...Array(12).fill(31)])!;
+  expect(got.slice(0, 11).every((d) => d === 8) && got.slice(13).every((d) => d === 31)).toBe(true);
 });
