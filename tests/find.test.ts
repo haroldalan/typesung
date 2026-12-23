@@ -73,6 +73,9 @@ describe('looking a song up', () => {
     // A film cut with a scene before the song, and the album's lyrics saved under its length.
     expect(await given([241, 198, 198, 197])).toHaveProperty('none');
     expect((await given([198, 198, 241], [], 198)).found.fit).toBe('length');
+    // Shorter than the album, its ending cut: the times hold, unless they run past the end.
+    expect((await given([180, 198, 198], [], 180)).found.lines[0].start).toBe(10);
+    expect(await given([50, 198, 198], [], 50)).toHaveProperty('none');
     // A few seconds more at the end, or nobody to say otherwise.
     expect(await given([241, 237, 237, 236])).toHaveProperty('found');
     expect(await given([241])).toHaveProperty('found');
@@ -80,6 +83,17 @@ describe('looking a song up', () => {
     // Timed to the film cut itself: other times than the album's.
     const cut = { ...at(240), syncedLyrics: lrc.replace(/\[00:/g, '[01:') };
     expect((await given([241, 198, 198], [cut])).found.lines[0].start).toBe(70);
+  });
+  it('takes a copy spelled out in our letters when none in its own fits, and its own words where YouTube Music has them at the same times', async () => {
+    const tamil = Array.from({ length: 12 }, (_, i) => `காகித விளக்கு ${'அஆஇஈஉஊஎஏஐஒஓக'[i]}`), at = (from: number) => tamil.map((t, i) => `[00:${String(from + i * 4).padStart(2, '0')}.00] ${t}`).join('\n');
+    const row = (duration: number, syncedLyrics: string) => ({ trackName: 'Paper Lanterns', artistName: 'The Test Pattern', duration, syncedLyrics });
+    const look = async (rows: any[], m?: any) => { sites(async () => new Response(JSON.stringify(rows)), async () => none(), m); return (await find({ ...info(), title: 'The Test Pattern - Paper Lanterns (Video Song)', seconds: 180 }, null) as any).found; };
+    expect((await look([row(180, lrc), row(200, at(10))])).lines[0].text).toBe('paper lantern number 0');
+    expect((await look([row(180, lrc), row(180, at(10))])).lines[0].text).toBe(tamil[0]);
+    // YouTube Music's begin at 9 s, four seconds a line; its recording is 200 s long.
+    const same = await look([row(180, lrc.replace(/\.00\]/g, '.00]').replace(/\[00:(\d\d)/g, (_, s) => `[00:${String(+s - 1).padStart(2, '0')}`))], music(tamil));
+    expect(same.lines[0].text).toBe(tamil[0]); expect(same.credit.name).toContain('YouTube Music');
+    expect((await look([row(180, lrc.replace(/\[00:/g, '[01:'))], music(tamil))).lines[0].text).toBe('paper lantern number 0');
   });
   it('and not where the captions are other words', async () => {
     const own = Array.from({ length: 12 }, (_, i) => ({ start: 5 + i * 5.3, end: 8 + i * 5.3, text: `quite another thing said here ${'abcdefghijkl'[i]}` })), track = { id: 'en', lang: 'en', auto: true };

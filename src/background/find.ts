@@ -103,17 +103,19 @@ export function singer(artist: string, title: string): string {
 
 /**
  * Filed under this length, but timed to a recording of another: line for line the same times stand under a
- * length well away from it, and more often. Somebody saved the album's lyrics while a longer film cut played.
+ * shorter length, and more often. Somebody saved the album's lyrics while a film cut played, with a scene before
+ * the song. A video shorter than the album has mostly lost its ending, and the times hold: unless they run past its end.
  */
 export function misfiled(c: Pick<Copy, 'seconds' | 'lines'>, copies: Pick<Copy, 'seconds' | 'lines'>[]): boolean {
   const times = (x: Pick<Copy, 'lines'>) => x.lines.filter((l) => l.text).map((l) => l.start), mine = times(c);
   if (c.seconds === null) return false;
+  if (mine.length && mine[mine.length - 1] > c.seconds) return true;
   let here = 0, elsewhere = 0;
   for (const o of copies) {
     if (o.seconds === null) continue;
     const t = times(o);
     if (t.length !== mine.length || !t.every((s, i) => Math.abs(s - mine[i]) < 0.05)) continue;
-    if (Math.abs(o.seconds - c.seconds) > TAIL) elsewhere++; else here++;
+    if (c.seconds - o.seconds > TAIL) elsewhere++; else if (o.seconds - c.seconds <= TAIL) here++;
   }
   return elsewhere > here;
 }
@@ -137,20 +139,22 @@ export function choose(copies: Copy[], info: VideoInfo, named: Named, captions: 
   // A copy in the song's own letters before one spelled out in ours.
   const own = same.filter((c) => songScript(c.lines.map((l) => l.text)) !== 'Latn');
   const pool = own.length ? own : same;
-  // Whose length can be believed.
-  const measured = pool.filter((c) => c.seconds !== null && !misfiled(c, same));
+  // Those of about this length, where their length can be believed.
+  const within = (s: number, from = pool) => from.filter((c) => c.seconds !== null && Math.abs(c.seconds - info.seconds) <= s && !misfiled(c, same));
   if (!named.altered) {
-    const near = measured.filter((c) => Math.abs(c.seconds! - info.seconds) <= 1.6);
+    const near = within(1.6);
     if (near.length) { const c = agreed(near); return { copy: c, lines: c.lines, fit: 'length' }; }
     // A copy a little longer or shorter, an album's fade: only where nobody has one that fits.
-    if (named.audio) { const c2 = measured.filter((c) => Math.abs(c.seconds! - info.seconds) <= 3); if (c2.length) { const c = agreed(c2); return { copy: c, lines: c.lines, fit: 'length' }; } }
+    if (named.audio) { const c2 = within(3); if (c2.length) { const c = agreed(c2); return { copy: c, lines: c.lines, fit: 'length' }; } }
   }
   if (loose) {
     if (!named.lyric || named.altered || (captions && sungCaptions(captions).length >= 8)) return null;
-    const c = measured.filter((c) => Math.abs(c.seconds! - info.seconds) <= TAIL);
+    const c = within(TAIL);
     return c.length ? { copy: agreed(c), lines: agreed(c).lines, fit: 'length' } : null;
   }
-  if (!captions) return info.captions.length ? 'captions' : null;
+  // None in its own letters fits: one of the right length that is spelled out in ours.
+  const spelt = (): Fitted | null => { const c = named.altered ? [] : within(1.6, same); return c.length ? { copy: agreed(c), lines: agreed(c).lines, fit: 'length' } : null; };
+  if (!captions) return info.captions.length ? 'captions' : spelt();
   const tries = [...pool].sort((a, b) => b.score - a.score).slice(0, 6);
   let best: { copy: Copy; lines: Copy['lines']; spread: number } | null = null;
   for (const c of tries) {
@@ -160,7 +164,15 @@ export function choose(copies: Copy[], info: VideoInfo, named: Named, captions: 
     const spread = Math.max(...shift) - Math.min(...shift);
     if (!best || spread < best.spread) best = { copy: c, spread, lines: moved(sung, shift) };
   }
-  return best ? { copy: best.copy, lines: best.lines, fit: 'captions' } : null;
+  return best ? { copy: best.copy, lines: best.lines, fit: 'captions' } : spelt();
+}
+
+/** Spelled out in our letters, and YouTube Music has the same lines at the same times in the song's own: those. */
+export function inItsLetters(got: Fitted, music: Copy[], named: Named): Fitted {
+  const sung = (ls: Copy['lines']) => ls.filter((l) => l.text), latin = (ls: Copy['lines']) => songScript(ls.map((l) => l.text)) === 'Latn', mine = sung(got.lines);
+  if (got.fit !== 'length' || !latin(mine)) return got;
+  const c = music.find((c) => { const o = sung(c.lines); return !latin(o) && o.length === mine.length && sameSong(c, named.names) > 0 && median(o.map((l, i) => Math.abs(l.start - mine[i].start))) < 0.6; });
+  return c ? { ...got, copy: c, lines: c.lines } : got;
 }
 
 /** Another copy knows when each word is sung: its times, laid on these lines. The words shown stay the ones they were. */
@@ -283,7 +295,7 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
     for (const from of [asked.ytm, asked.unison, more.copies]) if (!got) { const near = choose(allowed(from), info, named, heard, true); if (near && near !== 'captions') got = near; }
   }
   if (got) {
-    got = withWords(got, copies, named);
+    got = withWords(inItsLetters(got, allowed(asked.ytm), named), copies, named);
     // A copy of the right length can still be timed to another cut: the captions have the last word.
     if (got.fit === 'length' && captions?.own?.length) {
       const sung = got.lines.filter((l) => l.text), shift = fitToCaptions(sung, captions.own, true);
