@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { find, PATIENCE } from '../src/background/find';
+import { marksOf } from '../src/shared/refused';
 import type { VideoInfo } from '../src/shared/video';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -30,5 +31,13 @@ describe('looking a song up', () => {
     let answer: any = null; void find(info(), null).then((a) => (answer = a));
     await vi.advanceTimersByTimeAsync(PATIENCE * 3); expect(answer).toBeNull();
     give(has()); await vi.advanceTimersByTimeAsync(PATIENCE + 10); expect(answer?.found?.lines.length).toBe(12);
+  });
+  it('offers other words, not another copy of the ones refused', async () => {
+    const copy = (words: string, duration: number) => ({ trackName: 'Paper Lanterns', artistName: 'The Test Pattern', duration, syncedLyrics: lrc.replaceAll('paper lantern', words) });
+    const all = [copy('paper lantern', 200), copy('Paper Lantern!', 201), copy('silver morning', 200)];
+    sites(async () => new Response(JSON.stringify(all)), async () => none());
+    const first: any = await find(info(), null); expect(first.found.lines[0].text.toLowerCase()).toContain('paper lantern');
+    const refused = [marksOf(first.found.lines)], next: any = await find(info(), null, { refused }); expect(next.found.lines[0].text).toContain('silver morning');
+    expect(await find(info(), null, { refused: [...refused, marksOf(next.found.lines)] })).toHaveProperty('none');
   });
 });

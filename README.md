@@ -4,10 +4,11 @@ Play a song on YouTube and its video becomes a lyric video, by itself. The film 
 
 A line gets one place and keeps it while the film cuts beneath it. It moves only if a face ends up under the words, and then once. Verses are set in one size from beginning to end; large type is for the lines the song returns to. Those lines also move: each has an entrance of its own, the next line pushes it out, and they open up further each time they come back. Verses keep still, and so does everything for a listener whose computer asks for less movement.
 
-- **Which videos**: only ones that look like songs are ever looked up, by title and artist. If no lyrics fit the video's timing, YouTube is left as it is.
+- **Which videos**: only ones that look like songs are ever looked up, by title and artist. If no lyrics fit the video's timing, YouTube is left as it is. Switched off, nothing is looked up at all.
 - **Lyrics**: Unison (by video, then by name) and LRCLIB copies of the video's own length; otherwise a copy fitted to the video's captions; otherwise the makers' own captions.
 - **On the device**: finding the people and the faces in the picture, and reading other scripts. No video or sound leaves the browser.
-- **Controls**: one button in YouTube's player bar. On or off, look, romanized line, timing.
+- **When it goes wrong**: "Not this song's lyrics?" takes the words down for good on that video, and puts up others if others fit. A lyrics site that doesn't answer is asked again by itself, three times within a minute and a half; after that, "Search again".
+- **Controls**: one button in YouTube's player bar, on songs only. On or off, look, romanized line, timing.
 
 ## Work on it
 

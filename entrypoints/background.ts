@@ -1,19 +1,15 @@
-import { find } from '../src/background/find';
-import type { Answer } from '../src/shared/video';
+import { answer, type Kept, type Question, type Store } from '../src/background/answers';
 
 const KEEP = 'v1:';
+const store: Store = {
+  async get(id) { return (await chrome.storage.local.get(KEEP + id))[KEEP + id] as Kept | undefined; },
+  async set(id, k) { await tidy(); await chrome.storage.local.set({ [KEEP + id]: k }); },
+  async drop(id) { await chrome.storage.local.remove(KEEP + id); },
+};
 export default defineBackground(() => {
   chrome.runtime.onMessage.addListener((m, _s, reply) => {
     if (m?.type !== 'find') return;
-    (async () => {
-      const key = KEEP + m.info.id;
-      const kept = (await chrome.storage.local.get(key))[key] as { at: number; answer: Answer } | undefined;
-      // Found: kept for a month. Not found: asked again after a day.
-      if (!m.check && kept && Date.now() - kept.at < ('found' in kept.answer ? 30 : 1) * 86_400_000) return reply({ ...kept.answer, kept: true });
-      const answer = await find(m.info, m.captions ?? null);
-      if (!('needsCaptions' in answer) && !('unsure' in answer)) { await tidy(); await chrome.storage.local.set({ [key]: { at: Date.now(), answer } }); }
-      reply(answer);
-    })().catch((e) => reply({ none: `failed: ${e?.message ?? e}` }));
+    answer(m as Question, store).then(reply, (e) => reply({ none: `failed: ${e?.message ?? e}`, unsure: true }));
     return true;
   });
 });

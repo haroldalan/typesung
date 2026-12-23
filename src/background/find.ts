@@ -2,7 +2,8 @@
 import type { Line, Word } from '../stage/types';
 import type { Answer, Caption, Credit, Found, VideoInfo } from '../shared/video';
 import type { TrackMeta } from '../shared/types';
-import { readTitle, type Name, type Named } from '../shared/names';
+import { mayBeSong, readTitle, type Name, type Named } from '../shared/names';
+import { sameWords, type Marks } from '../shared/refused';
 import { fitToCaptions, median, sungCaptions } from '../shared/fit';
 import { songScript } from '../shared/scripts';
 import { artistAcross, titleAcross } from './lyrics/match';
@@ -143,17 +144,12 @@ export function captionsAsLyrics(captions: Caption[], info: VideoInfo): Copy['li
   return caps.map((c) => ({ start: c.start, end: c.end, text: c.text.replace(/\s*\n\s*/g, ' '), words: null }));
 }
 
-/** Worth asking the lyrics sites about? Other videos' titles are never sent anywhere. */
-export function mayBeSong(info: VideoInfo, named: Named): boolean {
-  if (info.live || named.not || info.seconds < 50 || info.seconds > 900) return false;
-  return info.category === 'Music' || info.artistChannel || named.songlike;
-}
-
 interface Gathered { copies: Copy[]; missed: number }
 /** Once one site has a copy that fits, the others get this much longer, ms: a site that hangs must not keep the song waiting. */
 export const PATIENCE = 1200;
 const memory = new Map<string, Promise<Gathered>>();
-async function gather(info: VideoInfo, named: Named): Promise<Gathered> {
+async function gather(info: VideoInfo, named: Named, fresh = false): Promise<Gathered> {
+  if (fresh) memory.delete(info.id);
   const kept = memory.get(info.id);
   if (kept) return kept;
   const job = (async () => {
@@ -190,10 +186,12 @@ async function gather(info: VideoInfo, named: Named): Promise<Gathered> {
   return job;
 }
 
-export async function find(info: VideoInfo, captions: { own: Caption[] | null; auto: boolean; sung: boolean; lang: string } | null): Promise<Answer> {
+export async function find(info: VideoInfo, captions: { own: Caption[] | null; auto: boolean; sung: boolean; lang: string } | null, how: { refused?: Marks[]; fresh?: boolean } = {}): Promise<Answer> {
   const named = readTitle(info.title, info.author);
   if (!mayBeSong(info, named)) return { none: 'not a song' };
-  const { copies, missed } = await gather(info, named);
+  const gathered = await gather(info, named, how.fresh), missed = gathered.missed;
+  const refused = (lines: { text: string }[]) => !!how.refused?.some((m) => sameWords(m, lines));
+  const copies = gathered.copies.filter((c) => !refused(c.lines));
   let got = choose(copies, info, named, captions?.own ?? null);
   if (got && got !== 'captions') {
     got = withWords(got, copies, named);
@@ -210,7 +208,7 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
     if (mine && !captions) return { needsCaptions: true };
     if (captions?.own && captions.sung && !captions.auto && (named.songlike || info.category === 'Music')) {
       const lines = captionsAsLyrics(captions.own, info);
-      if (lines) return { found: await dress({ title: named.names[0].title, artist: named.names[0].artists[0] ?? info.author, lines: finish(lines, info.seconds), fit: 'captions-text', credit: null }, captions.lang) };
+      if (lines && !refused(lines)) return { found: await dress({ title: named.names[0].title, artist: named.names[0].artists[0] ?? info.author, lines: finish(lines, info.seconds), fit: 'captions-text', credit: null }, captions.lang) };
     }
     return { none: copies.length ? 'no copy fits this video' : 'no lyrics found', ...(missed ? { unsure: true } : {}) };
   }

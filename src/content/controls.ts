@@ -2,8 +2,8 @@
 import type { Settings } from './settings';
 import type { Found } from '../shared/video';
 
-export interface Actions { set(patch: Partial<Settings>): void; nudge(by: number): void }
-export interface View { settings: Settings; found: Found | null; nudge: number; why: string | null; look: string }
+export interface Actions { set(patch: Partial<Settings>): void; nudge(by: number): void; /** "Not this song's lyrics." */ refuse(): void; undo(): void; search(): void }
+export interface View { settings: Settings; found: Found | null; nudge: number; why: string | null; unsure: boolean; searching: boolean; /** How many lyrics the listener has refused for this video. */ refused: number; look: string }
 
 /** A singer with a line of words passing behind. */
 function icon(): SVGSVGElement {
@@ -24,6 +24,7 @@ button{all:unset;cursor:pointer;box-sizing:border-box}button:focus-visible{outli
 .seg{display:flex;background:rgba(255,255,255,.1);border-radius:9px;padding:2px;margin:2px 16px 8px}.seg button{flex:1;text-align:center;padding:6px 0;border-radius:7px;color:rgba(255,255,255,.75)}.seg button[aria-checked=true]{background:#fff;color:#141416}
 .st{display:flex;align-items:center;gap:4px}.st button{width:26px;height:26px;border-radius:50%;text-align:center;line-height:26px;background:rgba(255,255,255,.12);font-size:15px}.st span{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
 .c{padding:8px 16px 10px;color:rgba(255,255,255,.66);font-size:12px;font-weight:400}.c a{color:rgba(255,255,255,.9)}
+.t{text-decoration:underline;text-underline-offset:2px;color:rgba(255,255,255,.9)}.t:hover{color:#fff}.c .t+.t{margin-left:14px}.c div+div{margin-top:5px}
 .off .d{display:none}`;
 
 export class Controls {
@@ -47,7 +48,10 @@ export class Controls {
   }
   unmount() { this.close(); this.button?.remove(); this.button = null; }
   close() { this.host?.remove(); this.host = null; }
-  refresh() { if (this.host) this.draw(); }
+  refresh() {
+    if (this.button) { const { settings: s, found, why } = this.view(), none = s.on && !found && !!why; this.button.style.opacity = none ? '.5' : ''; this.button.title = none ? 'Lyric video: no lyrics' : 'Lyric video'; }
+    if (this.host) this.draw();
+  }
 
   private open(player: HTMLElement) {
     this.host = document.createElement('div');
@@ -58,7 +62,7 @@ export class Controls {
     this.draw();
   }
   private draw() {
-    const { settings: s, found, nudge, why } = this.view();
+    const { settings: s, found, nudge, unsure, searching, refused } = this.view();
     const root = this.host!.shadowRoot!;
     const focus = (root.activeElement as HTMLElement | null)?.dataset.k;
     const el = (tag: string, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); e.append(...kids); return e; };
@@ -68,12 +72,20 @@ export class Controls {
     const less = el('button', { 'aria-label': 'Lyrics earlier', 'data-k': 'less' }, '\u2212'), more = el('button', { 'aria-label': 'Lyrics later', 'data-k': 'more' }, '+');
     less.onclick = () => this.act.nudge(-0.1); more.onclick = () => this.act.nudge(0.1);
     const read = !!found?.lines.some((l) => l.romanized);
-    const panel = el('div', { class: `p${s.on ? '' : ' off'}`, role: 'dialog', 'aria-label': 'Lyric video' }, sw('on', s.on, 'Lyric video', () => this.act.set({ on: !s.on })), looks);
+    const panel = el('div', { class: `p${s.on ? '' : ' off'}`, role: 'dialog', 'aria-label': 'Lyric video' }, sw('on', s.on, 'Lyric video', () => this.act.set({ on: !s.on })));
+    if (found) panel.append(looks);
     if (read) { const r = sw('read', s.readings, 'Romanized line', () => this.act.set({ readings: !s.readings })); r.classList.add('d'); panel.append(r); }
     if (found) panel.append(el('div', { class: 'r d' }, 'Timing', el('div', { class: 'st' }, less, el('span', {}, `${nudge > 0 ? '+' : ''}${nudge.toFixed(1)} s`), more)));
-    const c = found?.credit;
-    if (c) { const line = el('div', { class: 'c' }, 'Lyrics from ', el('a', { href: c.url, target: '_blank', rel: 'noopener' }, c.name)); if (c.by) line.append(' \u00b7 submitted by ', c.byUrl ? el('a', { href: c.byUrl, target: '_blank', rel: 'noopener' }, c.by) : c.by); panel.append(line); } else if (found) panel.append(el('div', { class: 'c' }, 'Lyrics from the video\u2019s own captions'));
-    else if (why) panel.append(el('div', { class: 'c' }, why));
+    const text = (k: string, label: string, f: () => void) => { const b = el('button', { class: 't', 'data-k': k }, label); b.onclick = f; return b; };
+    const foot = el('div', { class: 'c d', role: 'status' }), c = found?.credit;
+    const undo = refused ? [text('undo', 'Undo', () => this.act.undo())] : [];
+    if (searching) foot.append(el('div', {}, 'Looking for lyrics\u2026'), ...(undo.length ? [el('div', {}, ...undo)] : []));
+    else if (found) {
+      const from = el('div', {}, ...(c ? ['Lyrics from ', el('a', { href: c.url, target: '_blank', rel: 'noopener' }, c.name)] : ['Lyrics from the video\u2019s own captions']));
+      if (c?.by) from.append(' \u00b7 submitted by ', c.byUrl ? el('a', { href: c.byUrl, target: '_blank', rel: 'noopener' }, c.by) : c.by);
+      foot.append(from, el('div', {}, text('wrong', 'Not this song\u2019s lyrics?', () => this.act.refuse()), ...undo));
+    } else foot.append(el('div', {}, refused ? 'No other lyrics fit this video.' : unsure ? 'The lyrics sites aren\u2019t answering.' : 'No lyrics that fit this video.'), el('div', {}, text('again', 'Search again', () => this.act.search()), ...undo));
+    panel.append(foot);
     root.replaceChildren(el('style', {}, CSS), panel);
     if (focus) root.querySelector<HTMLElement>(`[data-k="${focus}"]`)?.focus();
   }

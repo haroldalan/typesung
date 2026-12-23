@@ -1,5 +1,7 @@
 // The song's name and who sings it, out of a YouTube title.
 
+import type { VideoInfo } from './video';
+
 export interface Name { title: string; artists: string[] }
 export interface Named {
   /** Ways to read the title, likeliest first. */
@@ -93,4 +95,10 @@ export function readTitle(raw: string, author: string): Named {
   if (!dash && !quote && !tag && !film || others.length) add(dash ? dash[1] : head, [...others, by, ...guests]);
   if (/ - |[|\u300c]/.test(raw) || quote) flags.songlike ||= !!quote && /mv|m\/v/i.test(raw);
   return { names: twice(names).slice(0, 6), ...flags };
+}
+
+/** Worth asking the lyrics sites about? Other videos' titles are never sent anywhere. */
+export function mayBeSong(info: VideoInfo, named: Named): boolean {
+  if (info.live || named.not || info.seconds < 50 || info.seconds > 900) return false;
+  return info.category === 'Music' || info.artistChannel || named.songlike;
 }
