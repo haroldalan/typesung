@@ -58,6 +58,10 @@ function rowOf(words: { index: number; text: string }[], voice: VoiceName, stret
   return { words: got, width, up: Math.max(...got.map((g) => g.ink.up)), down: Math.max(...got.map((g) => g.ink.down)), stretch, voice };
 }
 
+/** Words that carry no weight: a poster never shouts them. */
+const LIGHT = new Set('you we he she they a an and the of to in on at by for from with as is it its it\'s be am are was or but so that this than then if i\'m i you\'re my your me de la el los las un una y o que en del al mi tu se lo le les et du des je ka ke ki ko se hai'.split(' '));
+const light = (w: string) => LIGHT.has(w.toLowerCase().replace(/\u2019/g, "'").replace(/[^\p{L}\p{N}\p{M}']/gu, ''));
+
 export interface LockupOptions { words: string[]; voice: VoiceName | ((row: number, rows: number) => VoiceName); width: number; height: number; maxRows: number; gap: number; align?: 'left' | 'right' | 'center'; minSize: number; maxRowHeight: number }
 
 /** Rows of words, every row drawn to the same width: a poster's lockup. Tries every way to break the line. */
@@ -93,6 +97,9 @@ export function lockup(o: LockupOptions): Block {
     score += Math.max(...hs) / Math.min(...hs) > 3 ? 0.6 : 0;
     score += rows.filter((r) => r.size < o.minSize).length * 1.5;
     score += filled.reduce((a, f) => a + (1 - f) * 1.1, 0);
+    // The biggest row says something.
+    const weak = groups.map((g) => g.every((w) => light(w.text)));
+    if (n > 2) { score += weak.filter(Boolean).length * 0.4; if (weak[hs.indexOf(Math.max(...hs))]) score += 1.1; }
     // A row left holding one tiny word reads as a mistake.
     score += groups.filter((g) => g.length === 1 && [...g[0].text].length <= 2 && n > 2).length * 0.5;
     if (!best || score < best.score) best = { score, rows };

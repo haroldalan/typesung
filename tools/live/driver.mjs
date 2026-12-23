@@ -18,7 +18,6 @@ const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   userDataDir: path.join(root, '.live/chrome-profile'),
   headless: false, pipe: true, enableExtensions: true, defaultViewport: null,
-  ignoreDefaultArgs: ['--enable-automation'],
   args: ['--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900',
     ...(process.env.LV_SOUND ? [] : ['--mute-audio'])],
 });

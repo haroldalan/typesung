@@ -21,6 +21,8 @@ interface Scene {
   depth: number; noteMix: number; noteDark: boolean;
   sung: [number, number, number]; unsung: [number, number, number]; dark: boolean; darkMix: number; accentRow: number; scale: number; noteOn: boolean; latin: boolean;
   serif: boolean; foot: boolean;
+  /** Seconds a face has been under its words; when it began to move away from one. */
+  onFace: number; dipAt: number; moved: number;
 }
 
 const ease = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3.2);
@@ -283,7 +285,7 @@ export class Stage {
       if (shot.kind === 'single') quads.forEach((q) => { if (!q.small && !times) { const d = (line.end - line.start) / n; q.start = line.start + q.piece.index * d; q.end = q.start + d; q.inAt = q.start - 0.03; } else if (!q.small) q.inAt = q.start - 0.05; });
       return { block: set.block, quads, note, copies: set.copies, copyStep: set.copyStep, accentRow: accent >= 0 && set.block.rows > 1 ? Math.floor(accent * set.block.rows) : -1, foot: set === foot };
     });
-    return { key, kind: shot.kind, line, in: tin, out: tout, settings, ...settings[0], atlas, atlasW: SW, atlasH: SH, pad, noteGap: H * (title ? 0.045 : 0.032), wantsBehind: shot.behind, placed: false, x: 0, y: 0, depth: 0, noteMix: 0, noteDark: false, sung: [1, 1, 1], unsung: [1, 1, 1], dark: false, darkMix: 0, serif: settings[0].block.pieces[0]?.voice !== 'loud', scale: 1, noteOn: title || !latin, latin };
+    return { key, kind: shot.kind, line, in: tin, out: tout, settings, ...settings[0], atlas, atlasW: SW, atlasH: SH, pad, noteGap: H * (title ? 0.045 : 0.032), wantsBehind: shot.behind, placed: false, x: 0, y: 0, depth: 0, noteMix: 0, noteDark: false, sung: [1, 1, 1], unsung: [1, 1, 1], dark: false, darkMix: 0, serif: settings[0].block.pieces[0]?.voice !== 'loud', scale: 1, noteOn: title || !latin, latin, onFace: 0, dipAt: 0, moved: 0 };
   }
 
   /** The line's timed words laid on the words as set (a source may time syllables, or break words elsewhere). */
@@ -349,8 +351,8 @@ export class Stage {
           else { face += u.face * part; coat += u.hid * part; }
         }
         const b = this.inPicture(x, y, w, h);
-        let score = rnd() * 0.08 + Math.min(1, (w * h) / (W * H * 0.34)) * 0.75 + kiss * 0.8 - lost * 5 - face * 5 - coat * 0.5;
-        if (set.foot) score += (y > H / 2 ? 0.12 : 0) - 0.3 + coat * 0.35;
+        let score = rnd() * 0.08 + Math.min(1, (w * h) / (W * H * 0.34)) * 0.75 + kiss * 0.8 - lost * 5 - face * 6 - coat * 1.3;
+        if (set.foot) score += (y > H / 2 ? 0.12 : 0) - 0.3 + coat * 1.1;
         score -= eyes.busy(...b) * (s.kind === 'whisper' ? 3.2 : 1.1);
         if (set.note && !s.latin) score -= eyes.over(eyes.face, ...this.inPicture(x, y + h + s.noteGap, set.note.w, set.note.h)) * 1.4;
         if (s.kind !== 'whisper' && !set.foot) score -= (Math.abs(y + h / 2 - H * 0.47) / H) * 0.5;
@@ -392,6 +394,7 @@ export class Stage {
     const big = s.kind === 'hero' || s.kind === 'title' || s.kind === 'single' || s.kind === 'echo';
     const push = 1 + life * (big ? 0.035 : 0.018) + ease(gone) * (big ? 0.05 : 0.02) + this.ears.pulse * (big ? 0.012 : 0.005);
     const S = s.scale;
+    const since = this.last - s.dipAt, dip = !s.dipAt ? 1 : since < 0.12 ? 1 - since / 0.12 : clamp((since - 0.12) / 0.2);
     const cx = s.x + (s.block.w * S) / 2, cy = s.y + (s.copies * s.copyStep + s.block.h / 2) * S;
     g.use('word').t('atlas', 0, s.atlas).t('world', 1, this.t.up[3].tex).f('stage', W, H).f('atlasPx', s.atlasW, s.atlasH).f('turn', push, 0, 0).f('pivot', cx, cy).f('soft', 0.035).f('line', 0).f('sheen', s.dark ? 0 : 1);
     const y0 = s.y + s.copies * s.copyStep * S;
@@ -431,7 +434,7 @@ export class Stage {
           .f('turn', q.small ? 1 : zoom, 0, 0).f('shift', sx, sy)
           .f('sung', col[0], col[1], col[2]).f('unsung', ...(q.small ? ([0.93 - 0.8 * nm, 0.92 - 0.8 * nm, 0.9 - 0.76 * nm] as [number, number, number]) : s.unsung)).f('halo', q.small ? 0.7 * (1 - nm) : s.kind === 'whisper' ? 0.55 * (1 - s.darkMix) : 0)
             .f('unsungAlpha', q.small ? 0.66 : copy ? 0.5 : s.kind === 'whisper' ? 0.55 : s.dark ? 0.4 : 0.62).f('glass', s.dark || q.small || s.kind === 'whisper' ? 0 : this.o.song.picture === 'film' ? 0.85 : 0.3)
-          .f('fill', copy ? 1 : fill).f('alpha', alpha * faint).f('blur', blur).f('rise', rise).f('heat', s.dark ? 0 : heat * (q.small ? 0 : 1));
+          .f('fill', copy ? 1 : fill).f('alpha', alpha * faint * dip).f('blur', blur).f('rise', rise).f('heat', s.dark ? 0 : heat * (q.small ? 0 : 1));
         g.draw();
       }
     }
@@ -492,6 +495,15 @@ export class Stage {
         q.depth = freshCut ? q.depthTo : q.depth + clamp(q.depthTo - q.depth, -dt / 0.22, dt / 0.22);
         s.depth = Math.max(s.depth, q.depth);
       }
+      // Somebody has drifted under it within the shot: it goes, and comes back where there is room.
+      if (song.picture === 'film' && !s.dipAt && t < s.out - 0.7 && s.moved < 2) {
+        const y0 = s.y + s.copies * s.copyStep * s.scale; let on = 0, all = 0;
+        for (const q of s.quads) if (!q.small) { const a = q.piece.w * q.piece.h; all += a; const u = this.under(s.x, y0, s.scale, q.piece); if (u.face > 0.3 && (q.depth < 0.5 || u.hid > 0.5)) on += a; }
+        s.onFace = on > all * 0.12 ? s.onFace + dt : 0;
+        if (s.onFace > 0.4) { s.dipAt = now; s.onFace = 0; s.moved++; }
+      }
+      if (s.dipAt && now - s.dipAt > 0.12 && s.onFace >= 0) { this.place(s); this.tone(s, true); s.onFace = -1; }
+      if (s.dipAt && now - s.dipAt > 0.34) { s.dipAt = 0; s.onFace = 0; }
       depth = Math.max(depth, s.depth); dark = Math.max(dark, s.darkMix);
     }
     const on = live.some((s) => t < s.out);

@@ -45,7 +45,7 @@ export class Eyes {
     for (let x = 0; x < GW; x++) for (let y = 0; y < GH; y++) {
       if (this.person[y * GW + x] < 0.5 || (y && this.person[(y - 1) * GW + x] >= 0.5)) continue;
       let end = y; while (end < GH && this.person[end * GW + x] >= 0.5) end++;
-      const top = Math.max(2, Math.round((end - y) * 0.45));
+      const top = Math.max(2, Math.round((end - y) * 0.55));
       for (let k = y; k < Math.min(end, y + top); k++) this.face[k * GW + x] = 1;
     }
     this.people = n / (GW * GH);
