@@ -15,7 +15,7 @@ function icon(): SVGSVGElement {
 }
 
 const CSS = `
-:host{all:initial;position:absolute;right:16px;bottom:74px;z-index:2400;font:500 13px/1.35 Roboto,Arial,sans-serif;color:#fff}
+:host{all:initial;display:block;position:absolute;right:16px;bottom:74px;z-index:2400;font:500 13px/1.35 Roboto,Arial,sans-serif;color:#fff}
 .p{width:268px;padding:6px 0;border-radius:14px;background:rgba(22,22,24,.78);backdrop-filter:blur(28px) saturate(1.5);box-shadow:0 8px 40px rgba(0,0,0,.4),inset 0 0 0 .5px rgba(255,255,255,.14);animation:in .16s ease-out}
 @keyframes in{from{opacity:0;transform:translateY(6px)}}
 .r{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 16px;min-height:22px}
@@ -51,6 +51,7 @@ export class Controls {
 
   private open(player: HTMLElement) {
     this.host = document.createElement('div');
+    this.host.className = 'lv-panel';
     this.host.attachShadow({ mode: 'open' });
     for (const ev of ['click', 'dblclick', 'keydown', 'mousedown']) this.host.addEventListener(ev, (e) => { if ((e as KeyboardEvent).key !== 'Escape') e.stopPropagation(); });
     player.append(this.host);

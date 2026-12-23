@@ -17,7 +17,7 @@ html.lv-on #page-manager.ytd-app{margin-top:0!important}
 html.lv-on ytd-watch-flexy[fullscreen] #full-bleed-container{height:100vh!important}
 html.lv-on.lv-top #masthead-container.ytd-app{opacity:0;transition:opacity .25s}
 html.lv-on.lv-top #masthead-container.ytd-app:hover,html.lv-on.lv-top #masthead-container.ytd-app:focus-within,html.lv-on.lv-top.lv-peek #masthead-container.ytd-app{opacity:1}
-html.lv-live .ytp-caption-window-container,html.lv-live .ytp-iv-video-content,html.lv-live .ytp-ce-element,html.lv-live .iv-branding,html.lv-live .ytp-paid-content-overlay:empty{display:none!important}
+html.lv-live .ytp-caption-window-container,html.lv-live .ytp-iv-video-content,html.lv-live .ytp-ce-element,html.lv-live .ytp-cards-teaser,html.lv-live .iv-branding,html.lv-live .ytp-paid-content-overlay:empty{display:none!important}
 html.lv-on:not([dark]) #full-bleed-container.ytd-watch-flexy{background:#000}`;
 
 let n = 0;
@@ -31,12 +31,21 @@ function ask<T>(what: 'info' | 'captions', data?: unknown): Promise<T | null> {
   });
 }
 
+/** YouTube's own wide-player button. It also keeps the choice in a cookie: that choice stays the listener's own. */
+function sizeButton() {
+  const before = /(?:^|;\s*)wide=([^;]*)/.exec(document.cookie)?.[1] ?? null;
+  document.querySelector<HTMLElement>('.ytp-size-button')?.click();
+  const back = () => { document.cookie = before === null ? 'wide=; domain=.youtube.com; path=/; max-age=0' : `wide=${before}; domain=.youtube.com; path=/; max-age=31536000`; };
+  back(); setTimeout(back, 600);
+}
+
 /** Slow and spare songs are filmed; busy ones are postered. */
 export function lookFor(found: Found): Look {
   const L = found.lines;
   const sung = L.reduce((a, l) => a + Math.max(0.8, l.end - l.start), 0);
   const rate = L.reduce((a, l) => a + units(l.text), 0) / sung;
-  return rate < 9.2 ? 'cinema' : 'bold';
+  const last = L[L.length - 1], perMinute = L.length / Math.max(1, (last.end - L[0].start) / 60);
+  return rate < 9.2 && perMinute < 18 ? 'cinema' : 'bold';
 }
 
 export class Session {
@@ -48,6 +57,7 @@ export class Session {
   private stage: Stage | null = null;
   private run = 0;
   private widened = false;
+  private widenedAt = 0;
   private player: HTMLElement | null = null;
   private watchAd: MutationObserver | null = null;
   private controls = new Controls({ set: (p) => this.set(p), nudge: (d) => this.setNudge(d) }, () => ({ settings: this.settings, found: this.found, nudge: this.nudge, why: this.why, look: this.look() }));
@@ -64,7 +74,7 @@ export class Session {
     addEventListener('scroll', () => this.edge(), { passive: true });
     addEventListener('mousemove', (e) => document.documentElement.classList.toggle('lv-peek', e.clientY < 72), { passive: true });
     setInterval(() => this.lookAtPicture(), 700);
-    if (import.meta.env.MODE === 'devkit') setInterval(() => { document.documentElement.dataset.lvPeek = JSON.stringify(this.peek()); }, 200);
+    if (import.meta.env.MODE === 'devkit') setInterval(() => { const shift = Number(document.documentElement.dataset.lvShift ?? 0); if (this.stage && shift) this.stage.offset = -shift; document.documentElement.dataset.lvPeek = JSON.stringify(this.peek()); }, 200);
     void this.arrive();
   }
 
@@ -163,7 +173,8 @@ export class Session {
     const root = document.documentElement, flexy = document.querySelector('ytd-watch-flexy');
     if (!flexy || root.classList.contains('lv-on')) return;
     root.classList.add('lv-on');
-    if (!flexy.hasAttribute('theater') && !flexy.hasAttribute('fullscreen')) { this.widened = true; document.querySelector<HTMLElement>('.ytp-size-button')?.click(); }
+    this.widenedAt = performance.now();
+    if (!flexy.hasAttribute('theater') && !flexy.hasAttribute('fullscreen')) { this.widened = true; sizeButton(); }
     if (scrollY < 200) scrollTo(0, 0);
     this.edge();
     setTimeout(() => dispatchEvent(new Event('resize')), 60);
@@ -172,7 +183,7 @@ export class Session {
     const root = document.documentElement;
     if (!root.classList.contains('lv-on')) return;
     root.classList.remove('lv-on');
-    if (this.widened && document.querySelector('ytd-watch-flexy[theater]')) document.querySelector<HTMLElement>('.ytp-size-button')?.click();
+    if (this.widened && document.querySelector('ytd-watch-flexy[theater]')) sizeButton();
     this.widened = false;
     setTimeout(() => dispatchEvent(new Event('resize')), 60);
   }
@@ -180,6 +191,9 @@ export class Session {
 
   /** A "video" that never moves is a cover: it gets a scene of its own. */
   private lookAtPicture() {
+    // YouTube lays its page out again while it starts, and may undo the wide player. After that the choice is the listener's.
+    const flexy = document.querySelector('ytd-watch-flexy');
+    if (document.documentElement.classList.contains('lv-on') && performance.now() - this.widenedAt < 7000 && flexy && !flexy.hasAttribute('theater') && !flexy.hasAttribute('fullscreen')) { this.widened = true; sizeButton(); setTimeout(() => dispatchEvent(new Event('resize')), 60); }
     const s = this.stage;
     if (!s || s.song.picture !== 'film' || this.player?.querySelector('video')?.paused) return;
     this.still = s.motion < 0.012 ? this.still + 1 : 0;

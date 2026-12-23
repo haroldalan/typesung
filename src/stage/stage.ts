@@ -5,24 +5,37 @@ import { Eyes, hsl } from './eyes';
 import { MatteLink } from './matte';
 import { VOICES, type VoiceName } from './fonts';
 import { forgetInk, paragraph, setFont, wordsOf, type Block, type Piece } from './typeset';
-import { direct, seeded, setLine, units, type Kind, type Shot } from './director';
+import { column, direct, seeded, setLine, strip, units, type Kind, type Shot } from './director';
 import type { Line, Look, Song } from './types';
 
-interface Quad { piece: Piece; ax: number; ay: number; aw: number; ah: number; small: boolean; start: number; end: number; timed: boolean; inAt: number }
+interface Quad { piece: Piece; ax: number; ay: number; aw: number; ah: number; small: boolean; start: number; end: number; timed: boolean; inAt: number; /** 1: behind the people; 0: in front. */ depth: number; depthTo: number; hid: number }
+interface Setting { block: Block; quads: Quad[]; note: Block | null; copies: number; copyStep: number; accentRow: number; /** Along the foot of the picture, in front of everyone: for a frame full of people. */ foot: boolean }
 interface Scene {
   key: string; kind: Kind; line: Line; in: number; out: number;
+  /** The same words set more than one way: wide, and as a column to stand beside somebody. */
+  settings: Setting[];
   quads: Quad[]; atlas: WebGLTexture; atlasW: number; atlasH: number; pad: number;
   block: Block; note: Block | null; noteGap: number; copies: number; copyStep: number;
   wantsBehind: boolean; placed: boolean; x: number; y: number;
-  /** 1: behind the people; 0: in front. */
-  depth: number; depthTo: number;
+  /** Of its words, the one furthest behind. */
+  depth: number; noteMix: number; noteDark: boolean;
   sung: [number, number, number]; unsung: [number, number, number]; dark: boolean; darkMix: number; accentRow: number; scale: number; noteOn: boolean; latin: boolean;
-  serif: boolean; coverSeen: number;
+  serif: boolean; foot: boolean;
 }
 
 const ease = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3.2);
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const RING = 5;
+/** The share of a word that may be hidden and leave it readable. */
+const READS = 0.33;
+
+/** The reading of a line, without the words that were in our letters already. */
+function reading(line: Line): string {
+  const flat = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const plain = line.text.split(/\s+/).filter((w) => flat(w) && !/[^\u0000-\u024f\u2000-\u206f]/.test(w)).map(flat);
+  const words = (line.romanized ?? '').split(/\s+/).filter((w) => { const at = plain.indexOf(flat(w)); if (at < 0) return !!flat(w); plain.splice(at, 1); return false; });
+  return words.join(' ').replace(/^[,.\s]+|[,\s]+$/g, '');
+}
 
 export interface StageOptions { host: HTMLElement; video: HTMLVideoElement; song: Song; look: Look; matteUrl: string | null; before?: Node | null; onDead?: (why: string) => void }
 
@@ -48,6 +61,9 @@ export class Stage {
   private raf = 0; private vfc = 0; private dead = false;
   private last = 0; private lastGrid = 0;
   private born = performance.now();
+  private bars = 0;
+  /** Every song's still scene starts somewhere else in the same sky. */
+  private weather = 0;
   private zoomed = 1; private expose = 1; private scrim = 0;
   private field = 0; private slowFrames = 0; private tier = 0;
   private ro: ResizeObserver;
@@ -70,6 +86,7 @@ export class Stage {
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(o.host);
     this.plan = direct(o.song, o.look);
+    this.weather = Math.floor(seeded(o.song.id + 'sky')() * 9000);
     this.field = o.song.picture === 'film' ? 0 : 1;
     this.resize();
     this.onVideoFrame();
@@ -80,7 +97,7 @@ export class Stage {
   get look() { return this.o.look; }
   setLook(look: Look) { this.o.look = look; this.plan = direct(this.o.song, look); this.dropScenes(); }
   setSong(song: Song) { this.o.song = song; this.plan = direct(song, this.o.look); this.dropScenes(); }
-  setPicture(p: Song['picture']) { this.o.song.picture = p; }
+  setPicture(p: Song['picture']) { this.o.song.picture = p; this.plan = direct(this.o.song, this.o.look); for (const [k, s] of this.scenes) if (!s.placed) { this.g.gl.deleteTexture(s.atlas); this.scenes.delete(k); } }
   setReadings(on: boolean) { this.readings = on; this.dropScenes(); }
 
   /** Fades back to YouTube's own picture, then goes. */
@@ -126,7 +143,10 @@ export class Stage {
   private crop(): [number, number, number, number] {
     const va = this.vw / this.vh || 16 / 9, sa = this.W / this.H;
     let w = 1, h = 1;
-    if (va > sa) w = sa / va; else h = va / sa;
+    // Black bars that are part of the video are left out of the picture.
+    const bar = this.bars, va2 = va / (1 - 2 * bar);
+    if (bar > 0.004) { if (va2 > sa) { h = 1 - 2 * bar; w = sa / va2; } else { w = 1; h = va / sa; } }
+    else if (va > sa) w = sa / va; else h = va / sa;
     const z = this.zoomed; w /= z; h /= z;
     return [(1 - w) / 2, (1 - h) / 2, w, h];
   }
@@ -214,46 +234,56 @@ export class Stage {
     const shot: Shot = title ? { kind: 'title', behind: true } : this.plan[i];
     const rnd = seeded(song.id + key + look);
     const beside = title && song.picture === 'still';
-    const set = setLine(line.text, shot, look, beside ? W * 0.5 : W, beside ? H * 0.8 : H, rnd);
     const latin = !/[^\u0000-\u024f\u2000-\u206f\s]/.test(line.text);
     // Beneath: the artist on the title card, the reading of a line in another script.
-    const under = title ? song.artist : !latin ? (this.readings ? line.romanized ?? '' : '') : shot.behind && units(line.text) > 9 && shot.kind !== 'single' ? line.text : '';
-    let note: Block | null = null;
-    if (under) note = paragraph(wordsOf(under), 'small', H * (title ? 0.042 : latin ? 0.036 : 0.052), Math.min(W * 0.82, Math.max(set.block.w, W * 0.62)), shot.kind === 'whisper' && look !== 'cinema' ? 'left' : shot.kind === 'lockup' || beside ? 'left' : 'center', 1.35, 2);
+    const under = title ? song.artist : !latin ? (this.readings ? reading(line) : '') : '';
+    const left = shot.kind === 'lockup' || beside || (shot.kind === 'whisper' && look !== 'cinema');
+    const sets = [setLine(line.text, shot, look, beside ? W * 0.5 : W, beside ? H * 0.8 : H, rnd)];
+    if (song.picture === 'film' && (shot.kind === 'lockup' || shot.kind === 'hero')) { const c = column(line.text, look, W, H); if (c) sets.push(c); }
+    const foot = song.picture === 'film' && (shot.kind === 'lockup' || shot.kind === 'hero' || shot.kind === 'echo') ? strip(line.text, look, W, H) : null;
+    if (foot) sets.push(foot);
+    const accent = shot.kind === 'lockup' && rnd() < 0.55 ? rnd() : -1;
     const pad = Math.round(H * 0.03);
-    // Letters into one sheet.
-    const items: { p: Piece; small: boolean }[] = [...set.block.pieces.map((p) => ({ p, small: false })), ...(note?.pieces.map((p) => ({ p, small: true })) ?? [])];
     const SW = Math.min(4096, Math.max(W + pad * 2, 1024));
+    // Letters into one sheet.
     let sx = 0, sy = 0, sh = 0;
-    const spots = items.map(({ p, small }) => {
-      const pd = small ? Math.round(pad * 0.7) : pad;
-      const w = Math.ceil(p.w + pd * 2), h = Math.ceil(p.h + pd * 2);
-      if (sx + w > SW) { sx = 0; sy += sh; sh = 0; }
-      const s = { x: sx, y: sy, w, h, pd }; sx += w; sh = Math.max(sh, h); return s;
+    const laid = sets.map((set) => {
+      const note = under ? paragraph(wordsOf(under), 'small', H * (title ? 0.042 : shot.kind === 'whisper' ? 0.036 : set === foot ? 0.04 : 0.046), Math.min(W * 0.82, Math.max(set.block.w, W * (set === sets[0] || set === foot ? 0.62 : 0.38))), (left || set !== sets[0]) && set !== foot ? 'left' : 'center', 1.35, set === sets[0] ? 2 : 3) : null;
+      const items: { p: Piece; small: boolean }[] = [...set.block.pieces.map((p) => ({ p, small: false })), ...(note?.pieces.map((p) => ({ p, small: true })) ?? [])];
+      const spots = items.map(({ p, small }) => {
+        const pd = small ? Math.round(pad * 0.7) : pad;
+        const w = Math.ceil(p.w + pd * 2), h = Math.ceil(p.h + pd * 2);
+        if (sx + w > SW) { sx = 0; sy += sh; sh = 0; }
+        const at = { x: sx, y: sy, w, h, pd }; sx += w; sh = Math.max(sh, h); return at;
+      });
+      return { set, note, items, spots };
     });
     const SH = Math.max(1, sy + sh);
     const sheet = new OffscreenCanvas(SW, SH);
     const c = sheet.getContext('2d')!;
     c.fillStyle = '#000'; c.fillRect(0, 0, SW, SH); c.fillStyle = '#fff';
-    items.forEach(({ p }, k) => { const s = spots[k]; setFont(c, VOICES[p.voice], p.size, p.stretch); c.save(); c.beginPath(); c.rect(s.x, s.y, s.w, s.h); c.clip(); c.fillText(p.text, s.x + s.pd + p.penX, s.y + s.pd + p.penY); c.restore(); });
+    for (const { items, spots } of laid) items.forEach(({ p }, k) => { const at = spots[k]; setFont(c, VOICES[p.voice], p.size, p.stretch); c.save(); c.beginPath(); c.rect(at.x, at.y, at.w, at.h); c.clip(); c.fillText(p.text, at.x + at.pd + p.penX, at.y + at.pd + p.penY); c.restore(); });
     const gl = this.g.gl;
     const atlas = this.g.texture(gl.LINEAR_MIPMAP_LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, sheet);
     gl.generateMipmap(gl.TEXTURE_2D);
 
     // When each word is sung.
-    const n = set.words.length;
-    const times = this.times(line, set.words);
-    const noteTimes = note && !title ? (latin ? times : times && this.spread(times, wordsOf(under))) : null;
-    const step = Math.min(0.075, (0.3 * (line.end - line.start)) / Math.max(1, n));
-    const quads: Quad[] = items.map(({ p, small }, k) => {
-      const s = spots[k];
-      const tm = small ? noteTimes?.[p.index] ?? null : times?.[p.index] ?? null;
-      const order = small ? n * step * 0.6 + 0.12 : shot.kind === 'single' ? 0 : p.index * step;
-      return { piece: p, ax: s.x, ay: s.y, aw: s.w, ah: s.h, small, start: tm?.start ?? tin + order, end: tm?.end ?? tin + order + 0.2, timed: !!tm, inAt: small && tm ? tin + 0.1 : tm ? tin + Math.min(0.2, p.row * 0.05 + k * 0.014) : tin + order };
+    const settings: Setting[] = laid.map(({ set, note, items, spots }) => {
+      const n = set.words.length;
+      const times = this.times(line, set.words);
+      const noteTimes = note && !title ? (latin ? times : times && this.spread(times, wordsOf(under))) : null;
+      const step = Math.min(0.075, (0.3 * (line.end - line.start)) / Math.max(1, n));
+      const quads: Quad[] = items.map(({ p, small }, k) => {
+        const at = spots[k];
+        const tm = small ? noteTimes?.[p.index] ?? null : times?.[p.index] ?? null;
+        const order = small ? n * step * 0.6 + 0.12 : shot.kind === 'single' ? 0 : p.index * step;
+        return { piece: p, ax: at.x, ay: at.y, aw: at.w, ah: at.h, small, start: tm?.start ?? tin + order, end: tm?.end ?? tin + order + 0.2, timed: !!tm, inAt: small && tm ? tin + 0.1 : tm ? tin + Math.min(0.2, p.row * 0.05 + k * 0.014) : tin + order, depth: 0, depthTo: 0, hid: 0 };
+      });
+      if (shot.kind === 'single') quads.forEach((q) => { if (!q.small && !times) { const d = (line.end - line.start) / n; q.start = line.start + q.piece.index * d; q.end = q.start + d; q.inAt = q.start - 0.03; } else if (!q.small) q.inAt = q.start - 0.05; });
+      return { block: set.block, quads, note, copies: set.copies, copyStep: set.copyStep, accentRow: accent >= 0 && set.block.rows > 1 ? Math.floor(accent * set.block.rows) : -1, foot: set === foot };
     });
-    if (shot.kind === 'single') quads.forEach((q) => { if (!q.small && !times) { const d = (line.end - line.start) / n; q.start = line.start + q.piece.index * d; q.end = q.start + d; q.inAt = q.start - 0.03; } else if (!q.small) q.inAt = q.start - 0.05; });
-    return { key, kind: shot.kind, line, in: tin, out: tout, quads, atlas, atlasW: SW, atlasH: SH, pad, block: set.block, note, noteGap: H * (title ? 0.045 : 0.032), copies: set.copies, copyStep: set.copyStep, wantsBehind: shot.behind, placed: false, x: 0, y: 0, depth: 0, depthTo: 0, sung: [1, 1, 1], unsung: [1, 1, 1], dark: false, darkMix: 0, accentRow: shot.kind === 'lockup' && set.block.rows > 1 && rnd() < 0.55 ? Math.floor(rnd() * set.block.rows) : -1, serif: set.block.pieces[0]?.voice !== 'loud', coverSeen: 0, scale: 1, noteOn: title || !latin, latin };
+    return { key, kind: shot.kind, line, in: tin, out: tout, settings, ...settings[0], atlas, atlasW: SW, atlasH: SH, pad, noteGap: H * (title ? 0.045 : 0.032), wantsBehind: shot.behind, placed: false, x: 0, y: 0, depth: 0, noteMix: 0, noteDark: false, sung: [1, 1, 1], unsung: [1, 1, 1], dark: false, darkMix: 0, serif: settings[0].block.pieces[0]?.voice !== 'loud', scale: 1, noteOn: title || !latin, latin };
   }
 
   /** The line's timed words laid on the words as set (a source may time syllables, or break words elsewhere). */
@@ -282,53 +312,73 @@ export class Stage {
     return [c[0] + (x / this.W) * c[2], c[1] + (y / this.H) * c[3], (w / this.W) * c[2], (h / this.H) * c[3]];
   }
 
-  /** Finds the line its place, at the moment it comes in: by where the people stand and where the picture is calm. */
+  /** How much of a word the people hide, and how much of it lies on a face. */
+  private under(x: number, y: number, k: number, p: Piece): { hid: number; face: number } {
+    const b = this.inPicture(x + p.x * k, y + p.y * k, p.w * k, p.h * k);
+    return { hid: this.eyes.over(this.eyes.person, ...b), face: this.eyes.over(this.eyes.face, ...b) };
+  }
+
+  /**
+   * Finds the line its place, at the moment it comes in, as a magazine's cover is laid out:
+   * a word may stand behind somebody while it can still be read; one that could not is set in
+   * front of them, on a coat and never on a face.
+   */
   private place(s: Scene) {
     const { W, H, eyes } = this;
     const film = this.o.song.picture === 'film';
-    const good = film && s.wantsBehind && !!this.matte?.ready && eyes.people > 0.035 && eyes.people < 0.8 && eyes.sure > 0.25;
-    const mx = Math.max(W * 0.05, (W - H * 2.2) / 2), my = H * 0.09;
+    const good = film && s.wantsBehind && !!this.matte?.ready && eyes.people > 0.035 && eyes.people < 0.85 && eyes.sure > 0.25;
+    const mx = Math.max(W * 0.05, (W - H * 2.2) / 2), my = H * 0.08;
     const cinema = this.o.look === 'cinema';
     const rnd = seeded(this.o.song.id + s.key + 'place');
-    let best = { score: -1e9, x: 0, y: 0, cover: 0, scale: 1 };
-    // Full size first; smaller only where full size would have to stand on somebody's face.
-    for (const scale of s.kind === 'whisper' || s.kind === 'title' ? [1] : [1, 0.7]) {
-      const noteH = s.note && (s.noteOn || good) ? s.noteGap + s.note.h : 0;
-      const w = s.block.w * scale, h = (s.block.h + s.copies * 2 * s.copyStep) * scale;
-      const side = s.kind === 'lockup' || scale < 1 || (s.kind === 'whisper' && !cinema);
+    const free = s.kind === 'whisper' || s.kind === 'title' || !film;
+    let best = { score: -1e9, x: 0, y: 0, scale: 1, set: s.settings[0] };
+    for (const set of s.settings) for (const scale of free || s.kind === 'echo' || set.foot ? [1] : [1, 0.8, 0.62]) {
+      const noteH = set.note && !s.latin ? s.noteGap + set.note.h : 0;
+      const w = set.block.w * scale, h = (set.block.h + set.copies * 2 * set.copyStep) * scale;
+      const side = !set.foot && (s.kind === 'lockup' || scale < 1 || set !== s.settings[0] || (s.kind === 'whisper' && !cinema));
       const xs = s.kind === 'title' && this.o.song.picture === 'still' ? [W * 0.535] : side ? [mx, (W - w) / 2, W - mx - w] : [(W - w) / 2];
-      const mids = s.kind === 'whisper' ? (cinema ? [0.74, 0.5] : [0.8, 0.66, 0.2]) : scale < 1 ? [0.7, 0.58, 0.42, 0.26] : [0.34, 0.42, 0.5, 0.58];
+      const mids = set.foot ? [0.84, 0.76, 0.16] : s.kind === 'whisper' ? (cinema ? [0.78, 0.5, 0.24] : [0.8, 0.66, 0.2]) : [0.28, 0.36, 0.44, 0.52, 0.6, 0.7];
+      const words = set.block.pieces, all = words.reduce((a, p) => a + p.w * p.h, 0) || 1;
       for (const x of xs) for (const mid of mids) {
-        const y = clamp(mid * H - (h + noteH) / 2, my * 0.7, Math.max(my * 0.7, H - my * 1.1 - h - noteH));
+        const y = clamp(mid * H - (h + noteH) / 2, my, Math.max(my, H - my * 1.3 - h - noteH));
+        let lost = 0, face = 0, coat = 0, kiss = 0;
+        for (const p of words) {
+          const u = this.under(x, y + set.copies * set.copyStep * scale, scale, p), part = (p.w * p.h) / all;
+          if (good && !set.foot && u.hid < READS) kiss += Math.min(1, u.hid / 0.2) * part;
+          else if (good && !set.foot && u.face > 0.22) lost = Math.max(lost, u.hid);
+          else { face += u.face * part; coat += u.hid * part; }
+        }
         const b = this.inPicture(x, y, w, h);
-        const cover = eyes.over(eyes.person, ...b);
-        // The worst-hidden row: a line loses its sense when one of its rows is gone.
-        let worst = 0;
-        const rows = s.block.rows;
-        for (let r = 0; r < rows; r++) worst = Math.max(worst, eyes.over(eyes.person, b[0], b[1] + (b[3] * r) / rows, b[2], b[3] / rows));
-        const busy = eyes.busy(...b);
-        let score = rnd() * 0.1 - (scale < 1 ? 0.34 + (1 - scale) * 0.5 : 0);
-        if (good && scale === 1) score -= Math.abs(cover - 0.22) * 1.9 + Math.max(0, worst - 0.42) * 5; else score -= eyes.over(eyes.face, ...b) * 5 + cover * 0.8;
-        score -= busy * (s.kind === 'whisper' ? 3.2 : 0.8);
-        if (s.kind !== 'whisper') score -= (Math.abs(y + h / 2 - H * 0.46) / H) * (scale < 1 ? 0.2 : 0.7);
-        else if (!cinema && x > mx && x < W - mx - w) score -= 0.35;
-        if (s.kind === 'whisper' && y > H / 2) score += 0.2;
-        if (score > best.score) best = { score, x, y, cover, scale };
+        let score = rnd() * 0.08 + Math.min(1, (w * h) / (W * H * 0.34)) * 0.75 + kiss * 0.8 - lost * 5 - face * 5 - coat * 0.5;
+        if (set.foot) score += (y > H / 2 ? 0.12 : 0) - 0.3 + coat * 0.35;
+        score -= eyes.busy(...b) * (s.kind === 'whisper' ? 3.2 : 1.1);
+        if (set.note && !s.latin) score -= eyes.over(eyes.face, ...this.inPicture(x, y + h + s.noteGap, set.note.w, set.note.h)) * 1.4;
+        if (s.kind !== 'whisper' && !set.foot) score -= (Math.abs(y + h / 2 - H * 0.47) / H) * 0.5;
+        else if (!set.foot && !cinema && x > mx && x < W - mx - w) score -= 0.35;
+        if (s.kind === 'whisper') score += y > H / 2 ? 0.3 : 0;
+        if (score > best.score) best = { score, x, y, scale, set };
       }
-      if (best.score > -0.75) break;
     }
+    Object.assign(s, best.set);
     s.x = best.x; s.y = best.y; s.scale = best.scale;
-    const w = s.block.w * s.scale, h = s.block.h * s.scale;
-    s.depthTo = s.depth = good && best.scale === 1 && best.cover > 0.02 ? 1 : 0;
-    if (s.latin && s.kind !== 'title') s.noteOn = !!s.note && s.depth > 0 && best.cover > 0.13;
+    for (const q of s.quads) {
+      if (q.small) continue;
+      const u = this.under(s.x, s.y + s.copies * s.copyStep * s.scale, s.scale, q.piece);
+      q.hid = u.hid;
+      q.depth = q.depthTo = good && !s.foot && (u.hid < READS || u.face > 0.22) ? 1 : 0;
+    }
     s.placed = true;
   }
 
   /** Light letters, unless they stand on a bright picture: then ink. `cut`: a new shot, decided afresh. */
   private tone(s: Scene, cut: boolean) {
-    const film = this.o.song.picture === 'film';
-    const lum = film ? this.eyes.over(this.eyes.light, ...this.inPicture(s.x, s.y, s.block.w * s.scale, s.block.h * s.scale)) : 0.2;
+    const film = this.o.song.picture === 'film', K = s.scale;
+    const lum = film ? this.eyes.over(this.eyes.light, ...this.inPicture(s.x, s.y, s.block.w * K, s.block.h * K)) : 0.2;
     if (cut) { s.dark = lum > 0.66; s.darkMix = s.dark ? 1 : 0; } else if (s.dark ? lum < 0.42 : lum > 0.84) s.dark = !s.dark;
+    if (s.note) {
+      const nl = film ? this.eyes.over(this.eyes.light, ...this.inPicture(s.x + this.noteX(s), s.y + (s.block.h + s.copies * 2 * s.copyStep) * K + s.noteGap, s.note.w, s.note.h)) : 0.2;
+      if (cut) { s.noteDark = nl > 0.62; s.noteMix = s.noteDark ? 1 : 0; } else if (s.noteDark ? nl < 0.42 : nl > 0.8) s.noteDark = !s.noteDark;
+    }
     const [r, g, b] = this.eyes.hue;
     const k = s.darkMix, m = (l: number, d: number) => l * (1 - k) + d * k;
     s.sung = [m(0.93 + 0.07 * r, r * 0.09), m(0.917 + 0.07 * g, g * 0.07), m(0.888 + 0.07 * b, b * 0.09)];
@@ -338,19 +388,19 @@ export class Stage {
   private drawScene(s: Scene, t: number, layer: 'back' | 'front') {
     const g = this.g, { W, H } = this;
     const life = clamp((t - s.in) / Math.max(0.1, s.out - s.in));
-    const gone = clamp((t - s.out) / 0.32);
+    const gone = clamp((t - s.out) / (s.serif ? 0.32 : 0.14));
     const big = s.kind === 'hero' || s.kind === 'title' || s.kind === 'single' || s.kind === 'echo';
     const push = 1 + life * (big ? 0.035 : 0.018) + ease(gone) * (big ? 0.05 : 0.02) + this.ears.pulse * (big ? 0.012 : 0.005);
     const S = s.scale;
     const cx = s.x + (s.block.w * S) / 2, cy = s.y + (s.copies * s.copyStep + s.block.h / 2) * S;
     g.use('word').t('atlas', 0, s.atlas).t('world', 1, this.t.up[3].tex).f('stage', W, H).f('atlasPx', s.atlasW, s.atlasH).f('turn', push, 0, 0).f('pivot', cx, cy).f('soft', 0.035).f('line', 0).f('sheen', s.dark ? 0 : 1);
-    const layerAlpha = layer === 'back' ? 1 : 1 - s.depth;
     const y0 = s.y + s.copies * s.copyStep * S;
     for (let copy = -s.copies; copy <= s.copies; copy++) {
       for (const q of s.quads) {
         const p = q.piece;
         if (q.small && (copy || layer === 'back' || !s.noteOn)) continue; // the reading is always in front
-        if (!q.small && layer === 'front' && layerAlpha < 0.004) continue;
+        const layerAlpha = layer === 'back' ? (q.depth > 0.004 ? 1 : 0) : 1 - q.depth;
+        if (!q.small && layerAlpha < 0.004) continue;
         const enter = q.inAt + Math.abs(copy) * 0.07;
         const k = (t - enter) / (s.serif || q.small ? 0.62 : 0.42);
         if (k <= 0) continue;
@@ -373,14 +423,14 @@ export class Stage {
         const Z = q.small ? 1 : S;
         const pd = (q.aw - p.w) / 2, pdy = (q.ah - p.h) / 2;
         const accent = !q.small && (p.row === s.accentRow) && !s.dark;
-        const col = q.small ? ([1, 0.99, 0.97] as const) : accent ? this.eyes.hue : s.sung;
+        const nm = s.noteMix, col = q.small ? ([1 - 0.94 * nm, 0.99 - 0.94 * nm, 0.97 - 0.9 * nm] as const) : accent ? this.eyes.hue : s.sung;
         const faint = copy ? 0.2 : 1;
         g.f('at', q.ax / s.atlasW, q.ay / s.atlasH, q.aw / s.atlasW, q.ah / s.atlasH)
           .f('rect', ox + (p.x - pd) * Z, oy + (p.y - pdy) * Z, q.aw * Z, q.ah * Z)
           .f('inkBox', pd / q.aw, pdy / q.ah, p.w / q.aw, p.h / q.ah)
           .f('turn', q.small ? 1 : zoom, 0, 0).f('shift', sx, sy)
-          .f('sung', col[0], col[1], col[2]).f('unsung', ...(q.small ? ([0.93, 0.92, 0.9] as [number, number, number]) : s.unsung)).f('halo', q.small ? 0.62 : s.kind === 'whisper' ? 0.42 * (1 - s.darkMix) : 0)
-            .f('unsungAlpha', q.small ? 0.5 : copy ? 0.5 : s.kind === 'whisper' ? 0.45 : s.dark ? 0.34 : 0.5).f('glass', s.dark || q.small || s.kind === 'whisper' ? 0 : this.o.song.picture === 'film' ? 0.85 : 0.3)
+          .f('sung', col[0], col[1], col[2]).f('unsung', ...(q.small ? ([0.93 - 0.8 * nm, 0.92 - 0.8 * nm, 0.9 - 0.76 * nm] as [number, number, number]) : s.unsung)).f('halo', q.small ? 0.7 * (1 - nm) : s.kind === 'whisper' ? 0.55 * (1 - s.darkMix) : 0)
+            .f('unsungAlpha', q.small ? 0.66 : copy ? 0.5 : s.kind === 'whisper' ? 0.55 : s.dark ? 0.4 : 0.62).f('glass', s.dark || q.small || s.kind === 'whisper' ? 0 : this.o.song.picture === 'film' ? 0.85 : 0.3)
           .f('fill', copy ? 1 : fill).f('alpha', alpha * faint).f('blur', blur).f('rise', rise).f('heat', s.dark ? 0 : heat * (q.small ? 0 : 1));
         g.draw();
       }
@@ -388,7 +438,7 @@ export class Stage {
   }
   private noteX(s: Scene): number {
     if (!s.note) return 0;
-    const lean = s.kind === 'whisper' && this.o.look !== 'cinema' || s.kind === 'lockup' || (s.kind === 'title' && this.o.song.picture === 'still') ? 0 : (s.block.w * s.scale - s.note.w) / 2;
+    const lean = s.kind === 'whisper' && this.o.look !== 'cinema' || s.kind === 'lockup' || (s.block !== s.settings[0].block && !s.foot) || (s.kind === 'title' && this.o.song.picture === 'still') ? 0 : (s.block.w * s.scale - s.note.w) / 2;
     return clamp(s.x + lean, this.W * 0.03, this.W * 0.97 - s.note.w) - s.x;
   }
 
@@ -422,30 +472,34 @@ export class Stage {
     for (const s of live) {
       if (!s.placed) { this.place(s); this.tone(s, true); }
       else if (freshCut && t < s.out - 0.25) {
-        // A new shot: the line is staged again if this one has somebody's face under it, or hides it.
-        const b = this.inPicture(s.x, s.y, s.block.w * s.scale, s.block.h * s.scale);
-        const bad = s.depthTo ? this.eyes.over(this.eyes.person, ...b) > 0.45 : this.eyes.over(this.eyes.face, ...b) > 0.16;
+        // A new shot: the line is staged again if this one puts somebody's face under it, or hides it.
+        const K = s.scale, y0 = s.y + s.copies * s.copyStep * K;
+        const bad = s.quads.some((q) => { if (q.small) return false; const u = this.under(s.x, y0, K, q.piece); return u.face > 0.22 && (u.hid > READS + 0.08 || !q.depthTo); });
         if (bad) this.place(s);
         this.tone(s, true);
       }
-      this.tone(s, false); s.darkMix += clamp((s.dark ? 1 : 0) - s.darkMix, -dt / 0.2, dt / 0.2);
-      if (s.wantsBehind && song.picture === 'film') {
-        const b = this.inPicture(s.x, s.y, s.block.w * s.scale, (s.block.h + s.copies * 2 * s.copyStep) * s.scale);
-        const cover = this.eyes.over(this.eyes.person, ...b);
-        s.coverSeen += (cover - s.coverSeen) * Math.min(1, dt / 0.12);
-        const ok = this.matte?.ready && this.eyes.sure > 0.2 && slot.hasMask;
-        // Too much of it hidden: it steps in front. It goes back only on a new shot.
-        if (s.depthTo && (s.coverSeen > 0.62 || !ok)) s.depthTo = 0;
-        else if (freshCut && ok && s.scale === 1 && cover > 0.02 && cover < 0.42) s.depthTo = 1;
-        s.depth = freshCut ? s.depthTo : s.depth + clamp(s.depthTo - s.depth, -dt / 0.18, dt / 0.18);
-      } else s.depth = 0;
+      this.tone(s, false);
+      s.darkMix += clamp((s.dark ? 1 : 0) - s.darkMix, -dt / 0.2, dt / 0.2); s.noteMix += clamp((s.noteDark ? 1 : 0) - s.noteMix, -dt / 0.2, dt / 0.2);
+      s.depth = 0;
+      const ok = song.picture === 'film' && s.wantsBehind && !!this.matte?.ready && this.eyes.sure > 0.2 && slot.hasMask;
+      for (const q of s.quads) {
+        if (q.small) continue;
+        const u = this.under(s.x, s.y + s.copies * s.copyStep * s.scale, s.scale, q.piece);
+        q.hid += (u.hid - q.hid) * Math.min(1, dt / 0.12);
+        // Somebody walks across it: it steps in front of them, and goes back only on a new shot.
+        if (q.depthTo && (!ok || (q.hid > READS + 0.14 && u.face < 0.22))) q.depthTo = 0;
+        else if (freshCut && ok && !s.foot && u.hid < READS) q.depthTo = 1;
+        q.depth = freshCut ? q.depthTo : q.depth + clamp(q.depthTo - q.depth, -dt / 0.22, dt / 0.22);
+        s.depth = Math.max(s.depth, q.depth);
+      }
       depth = Math.max(depth, s.depth); dark = Math.max(dark, s.darkMix);
     }
     const on = live.some((s) => t < s.out);
     const lerp = (a: number, b: number, s: number) => a + (b - a) * Math.min(1, dt / s);
-    this.expose = lerp(this.expose, on ? 0.8 + 0.2 * dark : 0.97, 0.45);
+    this.expose = lerp(this.expose, on ? (song.picture === 'film' ? 0.8 + 0.2 * dark : 0.68) : 0.97, 0.45);
     this.scrim = lerp(this.scrim, on ? (song.picture === 'film' ? 0.62 : 0.12) : 0, 0.25);
     this.zoomed = 1.012 + 0.006 * this.ears.pulse;
+    this.bars = freshCut || this.born + 1500 > performance.now() ? this.eyes.bars : lerp(this.bars, this.eyes.bars, 0.35);
     this.field = lerp(this.field, song.picture === 'film' ? 0 : 1, 0.6);
 
     gl.disable(gl.BLEND);
@@ -473,7 +527,7 @@ export class Stage {
     const mean = this.eyes.light.reduce((a, b) => a + b, 0) / this.eyes.light.length;
     this.gain += (clamp(0.42 / Math.max(0.08, mean), 0.8, 2.8) - this.gain) * Math.min(1, dt / 1);
     g.to(this.t.scene).use('scene').t('vid', 0, slot.tex).t('near', 1, this.t.up[1].tex).t('far', 2, this.t.up[4].tex).t('matte', 3, this.t.matte[1 - this.flip].tex).t('rough', 4, slot.mask).t('back', 5, this.t.back.tex).t('front', 6, this.t.front.tex).t('glow', 7, this.t.wordsUp[2].tex).t('shade', 8, this.t.wordsUp[3].tex)
-      .f('crop', ...crop).f('maskCrop', ...maskCrop).f('expose', this.expose).f('scrim', this.scrim).f('depth', slot.hasMask ? depth : 0).f('field', this.field).f('time', now % 3600).f('aspect', this.W / this.H).f('accent', ...this.eyes.hue).f('pulse', this.ears.pulse).f('dark', dark).f('level', this.ears.level)
+      .f('crop', ...crop).f('maskCrop', ...maskCrop).f('expose', this.expose).f('scrim', this.scrim).f('depth', slot.hasMask ? depth : 0).f('field', this.field).f('time', (now % 3600) + this.weather).f('aspect', this.W / this.H).f('accent', ...this.eyes.hue).f('pulse', this.ears.pulse).f('dark', dark).f('level', this.ears.level)
       .f('cover', ...cover.box).f('coverCrop', ...cover.crop).f('coverOn', cover.on).f('gain', this.gain).draw();
     this.blurChain(this.t.scene.tex, this.W, this.H, this.t.bloom, this.t.bloomUp, 0.35);
     const fade = this.leaving ? 1 - clamp((performance.now() - this.leaving) / 300) : clamp((performance.now() - this.born) / 900);
@@ -482,7 +536,7 @@ export class Stage {
     const cost = performance.now() - t0;
     this.stats.frame += (cost - this.stats.frame) * 0.05;
     this.stats.matte = this.matte?.took ?? 0; this.stats.depth = depth; this.stats.tier = this.tier; this.stats.res = `${this.W}x${this.H}`;
-    this.stats.scenes = live.map((s) => `${s.key}:${s.kind}:d${s.depth.toFixed(1)}:c${s.coverSeen.toFixed(2)}`).join(' ');
+    this.stats.scenes = live.map((s) => `${s.key}:${s.kind}:x${s.scale}${s.block === s.settings[0].block ? '' : s.foot ? 'foot' : 'col'}:${s.quads.filter((q) => !q.small).map((q) => (q.depth > 0.5 ? 'b' : 'f') + Math.round(q.hid * 100)).join(',')}`).join(' ');
     // Falling behind for three seconds: a smaller stage.
     if (!this.o.video.paused && performance.now() - this.born > 4000) {
       this.slowFrames = dt > 0.03 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 1.5);

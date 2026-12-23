@@ -34,12 +34,14 @@ export function direct(song: Song, look: Look): Shot[] {
     const hook = line.repeats >= 2;
     const r = rnd();
     let kind: Kind;
-    if (look === 'cinema') kind = u <= 18 && (hook || r < 0.6) ? 'hero' : u <= 46 && (prev === 'whisper' || r < 0.42) && time > 1.3 ? 'lockup' : 'whisper';
+    if (look === 'cinema') kind = u <= 18 && (hook || r < 0.6) ? 'hero' : (hook ? u <= 62 : u <= 46 && (prev === 'whisper' || r < 0.42)) && time > 1.3 ? 'lockup' : 'whisper';
     else if (same(line, song.lines[i - 1]) && u <= 26 && prev !== 'echo') kind = 'echo';
     else if (line.words && n >= 2 && n <= 5 && hook && time / n > 0.24 && r < 0.4 && prev !== 'single') kind = 'single';
     else if (u <= 17) kind = 'hero';
     else if (u > 74 || time < 1.1) kind = 'whisper';
     else kind = !hook && r < 0.3 && prev !== 'whisper' ? 'whisper' : 'lockup';
+    // Without a film behind them the words are the whole picture: nothing is said quietly twice running.
+    if (song.picture !== 'film' && kind === 'whisper' && u <= 70 && time > 0.9 && (prev === 'whisper' || r < 0.7)) kind = 'lockup';
     out.push({ kind, behind: kind !== 'whisper' });
   });
   return out;
@@ -83,4 +85,22 @@ export function setLine(text: string, shot: Shot, look: Look, W: number, H: numb
   const size = H * (soft ? (u < 30 ? 0.112 : 0.09) : u < 40 ? 0.108 : 0.088);
   const block = paragraph(words, rnd() < 0.5 || soft ? 'serif' : 'italic', size, W * (narrow ? 0.86 : 0.62), soft ? 'center' : 'left', 1.14);
   return { block, words, copies: 0, copyStep: 0 };
+}
+
+/** The line as a tall column, to stand beside somebody. */
+export function column(text: string, look: Look, W: number, H: number): Set | null {
+  const words = wordsOf(text);
+  if (words.length < 2 || W / H < 1.2) return null;
+  const soft = look === 'cinema', gap = H * 0.022;
+  const voice = soft ? (row: number, rows: number): VoiceName => (rows > 1 && row === rows - 1 ? 'italic' : 'serif') : 'loud';
+  const block = lockup({ words, voice, width: W * (soft ? 0.36 : 0.38), height: H * (soft ? 0.52 : 0.7), maxRows: Math.min(6, words.length), gap: soft ? gap * 1.5 : gap, minSize: H * 0.075, maxRowHeight: H * 0.3, align: 'left' });
+  return { block, words, copies: 0, copyStep: 0 };
+}
+
+/** The line along the foot of the picture, for a frame with no room in it. */
+export function strip(text: string, look: Look, W: number, H: number): Set {
+  const words = wordsOf(text), u = units(text), narrow = W / H < 1.2;
+  if (look === 'cinema') return { block: paragraph(words, 'serif', H * (u < 30 ? 0.112 : 0.09), W * (narrow ? 0.86 : 0.66), 'center', 1.14), words, copies: 0, copyStep: 0 };
+  const rows = narrow ? 3 : u > 34 ? 2 : 1;
+  return { block: lockup({ words, voice: 'loud', width: W * (narrow ? 0.9 : Math.min(0.88, 0.3 + u * 0.024)), height: H * (rows === 1 ? 0.17 : 0.25), maxRows: rows, gap: H * 0.016, minSize: 0, maxRowHeight: H * 0.17, align: 'center' }), words, copies: 0, copyStep: 0 };
 }

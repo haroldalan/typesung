@@ -9,6 +9,7 @@ import { artistAcross, titleAcross } from './lyrics/match';
 import { parseLrc } from './lyrics/lrc';
 import { isLink, linesOf } from './lyrics/unison';
 import { romanizeLinesDetailed } from './text/romanize';
+import { japaneseAnalyzer } from './text/japanese';
 
 interface Copy { title: string; artist: string; seconds: number | null; lines: { start: number; end?: number; text: string; words: Word[] | null }[]; credit: Credit | null; exactVideo: boolean; score: number }
 
@@ -210,6 +211,8 @@ async function dress(f: Found, lang: string | null): Promise<Found> {
   const script = songScript(texts, lang);
   if (!texts.some((t) => /[^\u0000-\u024f\u2000-\u206f]/.test(t))) return f;
   try {
+    // Without its dictionary Japanese would be read as if it were Chinese: better not read at all.
+    if (script === 'Jpan') await japaneseAnalyzer();
     const { lines } = await romanizeLinesDetailed(texts, script, { google: async () => null, language: lang });
     return { ...f, lines: f.lines.map((l, i) => ({ ...l, romanized: lines[i] })) };
   } catch { return f; }

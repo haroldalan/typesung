@@ -65,7 +65,7 @@ void main(){
  vec2 e = 2.5/(at.zw*atlasPx);
  float rim = clamp((cov(p+vec2(e.x,e.y),0.)-cov(p-vec2(e.x,e.y),0.))*-1., -1., 1.);
  vec3 behind = texture(world, vec2(screen.x, 1.-screen.y) + rim*.012).rgb;
- vec3 frost = mix(unsung, behind*.78+.05, glass) + max(rim,0.)*.6*glass;
+ vec3 frost = mix(unsung, behind*.72+.05+.13*(1.-smoothstep(.0,.35,luma(behind))), glass) + max(rim,0.)*.6*glass;
  float edge = fill>0.&&fill<1. ? exp(-pow((x-fill)*7.,2.)) : 0.;
  vec3 lit = sung*(1.+heat*.55+edge*.35);
  lit += sheen*.10*(1.-q.y);

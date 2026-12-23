@@ -8,13 +8,14 @@
 // the dictionary has no reading for is left as written; romanize.ts asks Google for those
 // lines.
 //
-// The dictionary (~17 MB) is fetched from jsDelivr on first use and kept by the HTTP cache.
+// The dictionary (~17 MB) comes with the extension.
 import Kuroshiro from '@sglkc/kuroshiro';
 import KuromojiAnalyzer from '@sglkc/kuroshiro-analyzer-kuromoji';
 import { counterKana, isCounter, numberKana, parseNumber } from './japaneseNumbers';
 
 // Bundled with the extension: nothing is fetched to read Japanese.
-export const DICT_PATH = typeof chrome !== 'undefined' && chrome.runtime?.getURL ? chrome.runtime.getURL('/dict/' as any) : 'public/dict/';
+// A path and not a full address: the loader squeezes the "//" out of any address that is not http.
+export const DICT_PATH = typeof chrome !== 'undefined' && !!(chrome as { runtime?: { id?: string } }).runtime?.id ? '/dict' : 'public/dict/';
 /** How long one romanization waits for the dictionary; the download continues in the background. */
 export const DICT_WAIT_MS = 20_000;
 

@@ -18,6 +18,12 @@ export class Eyes {
   /** Mean change between frames; near 0: a still. */
   motion = 1;
   cutAt = -10;
+  /** Black bars above and below that belong to the video: each one's share of its height. */
+  bars = 0;
+  private strip = new OffscreenCanvas(12, 120);
+  private sx = this.strip.getContext('2d', { willReadFrequently: true })!;
+  private rows = new Float32Array(120);
+  private looks = 0;
   private c = new OffscreenCanvas(GW, GH);
   private x = this.c.getContext('2d', { willReadFrequently: true })!;
   private before: Float32Array | null = null;
@@ -64,6 +70,7 @@ export class Eyes {
     }
     diff /= GW * GH;
     this.light = next;
+    if (this.seen % 4 === 0) this.findBars(v);
     const cut = !!this.before && diff > 0.13 && now - this.cutAt > 0.25;
     if (cut) this.cutAt = now;
     if (!cut) this.motion += (diff / Math.max(dt, 0.02) - this.motion) * Math.min(1, dt / 1.6);
@@ -79,6 +86,21 @@ export class Eyes {
       for (let i = 0; i < 24; i++) this.hues[i] *= 0.93;
     }
     return cut;
+  }
+
+  private findBars(v: CanvasImageSource) {
+    const N = 120;
+    this.sx.drawImage(v, 0, 0, 12, N);
+    const d = this.sx.getImageData(0, 0, 12, N).data;
+    let lit = 0;
+    for (let y = 0; y < N; y++) { let m = 0; for (let x = 0; x < 12; x++) { const i = (y * 12 + x) * 4; m = Math.max(m, d[i], d[i + 1], d[i + 2]); } m /= 255; if (m > 0.2) lit++; this.rows[y] = Math.max(this.rows[y], m); }
+    if (lit > N * 0.3) this.looks++;
+    let top = 0, foot = 0;
+    while (top < N / 2 && this.rows[top] < 0.075) top++;
+    while (foot < N / 2 && this.rows[N - 1 - foot] < 0.075) foot++;
+    const b = Math.min(top, foot);
+    // Both alike, neither a sliver nor most of the picture, and seen often enough to be sure.
+    this.bars = this.looks >= 4 && b >= 3 && b <= N * 0.2 && Math.abs(top - foot) <= 2 ? (Math.max(top, foot) + 1.8) / N : 0;
   }
 
   /** Mean of a grid over a box of the picture (0..1, y down). */
