@@ -5,7 +5,7 @@ import type { Answer, Caption, VideoInfo } from '../shared/video';
 
 export interface Question {
   info: VideoInfo;
-  captions?: { own: Caption[] | null; auto: boolean; sung: boolean; lang: string } | null;
+  captions?: { own: Caption[] | null; auto: boolean; sung: boolean; lang: string; unread?: boolean } | null;
   /** The words are up; only their timing is in question. */
   check?: boolean;
   /** Don't answer from what was kept: the listener refused it, or took that back. */

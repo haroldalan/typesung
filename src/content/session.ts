@@ -12,7 +12,7 @@ import { units } from '../stage/director';
 import type { Look, Song } from '../stage/types';
 import { DIARY, note } from '../shared/diary';
 import { Controls } from './controls';
-import { DEFAULTS, load, nudgeOf, refusedOf, save, saveNudge, saveRefused, saveSure, sureOf, type Settings } from './settings';
+import { DEFAULTS, load, nudgeOf, oursOn, refusedOf, save, saveNudge, saveOurs, saveRefused, saveSure, sureOf, type Settings } from './settings';
 import type { FromPopup, Status } from '../shared/status';
 
 /** What would lie over the words goes while they are up. YouTube's layout is the listener's: nothing here moves or sizes anything. */
@@ -54,13 +54,16 @@ export class Session {
   private refused: Marks[] = [];
   /** The listener said this one is a song. */
   private sure = false;
+  /** A lyric video: its own words are in the picture. It is left as it is, and nothing is looked up, unless the listener asks for ours. */
+  private written = false;
+  private ours = false;
   private nudge = 0;
   private stage: Stage | null = null;
   private run = 0;
   private player: HTMLElement | null = null;
   private watchAd: MutationObserver | null = null;
-  private controls = new Controls({ set: (p) => this.set(p), nudge: (d) => this.setNudge(d), refuse: () => void this.refuse(), undo: () => void this.undo(), search: () => void this.search(++this.run, { fresh: true }) },
-    () => ({ settings: this.settings, found: this.found, nudge: this.nudge, why: this.why, unsure: this.unsure, searching: this.searching, refused: this.refused.length, look: this.look() }));
+  private controls = new Controls({ set: (p) => this.set(p), nudge: (d) => this.setNudge(d), refuse: () => void this.refuse(), undo: () => void this.undo(), search: () => void this.search(++this.run, { fresh: true }), ours: (on) => void this.showOurs(on) },
+    () => ({ settings: this.settings, found: this.found, nudge: this.nudge, why: this.why, unsure: this.unsure, searching: this.searching, refused: this.refused.length, look: this.look(), written: this.written, ours: this.ours }));
   private guessedStill = false;
 
   async start() {
@@ -74,6 +77,7 @@ export class Session {
     chrome.runtime.onMessage.addListener((m: FromPopup, _s, reply) => {
       if (m?.type === 'status') reply(this.status());
       else if (m?.type === 'sure') void this.itIsASong();
+      else if (m?.type === 'ours') void this.showOurs(true);
       else if (m?.type === 'again' && this.info && !this.searching) void this.search(++this.run, { fresh: true });
     });
     // The toolbar button opens the popup on this tab (src/background/toolbar.ts).
@@ -99,9 +103,9 @@ export class Session {
       await new Promise((r) => setTimeout(r, 250));
     }
     if (!info || run !== this.run) return;
-    const [nudge, refused, sure] = await Promise.all([nudgeOf(id), refusedOf(id), sureOf(id)]);
+    const [nudge, refused, sure, ours] = await Promise.all([nudgeOf(id), refusedOf(id), sureOf(id), oursOn(id)]);
     if (run !== this.run) return;
-    this.info = info; this.nudge = nudge; this.refused = refused; this.sure = sure;
+    this.info = info; this.nudge = nudge; this.refused = refused; this.sure = sure; this.ours = ours; this.written = readTitle(info.title, info.author).written;
     this.player = document.getElementById('movie_player');
     // Switched off, nobody is asked about anything: only the button is there, to switch it on again.
     this.button();
@@ -115,7 +119,7 @@ export class Session {
   private offered = false;
   /** Asks once per video whether songs may be looked up; steps aside for an ad and comes back after it. */
   private offer() {
-    if (!this.settings.on || this.settings.agreed || !this.player || !this.asksHere()) return;
+    if (!this.settings.on || this.settings.agreed || (this.written && !this.ours) || !this.player || !this.asksHere()) return;
     if (this.ad()) { if (this.offered && this.controls.isOpen) { this.controls.close(); this.offered = false; } }
     else if (!this.offered) { this.offered = true; this.controls.ask(this.player); }
   }
@@ -123,6 +127,7 @@ export class Session {
   private async search(run: number, how: { again?: boolean; fresh?: boolean } = {}, tries = 0): Promise<void> {
     const info = this.info;
     if (!info) return;
+    if (this.written && !this.ours) { this.apply(); return; }
     // Every request starts here, and none before the listener has said yes to what is sent.
     if (!this.settings.agreed) {
       this.watchAd?.disconnect(); this.watchAd = new MutationObserver(() => this.offer());
@@ -139,11 +144,14 @@ export class Session {
         // During an ad the player holds the ad's captions, not the song's.
         await this.afterAd(run);
         if (run !== this.run) return;
-        const own = pick ? await ask<Caption[]>('captions', { lang: pick.track.lang, auto: pick.track.auto }) : null;
+        const read = () => ask<Caption[]>('captions', { lang: pick!.track.lang, auto: pick!.track.auto });
+        let own = pick ? await read() : null;
+        // Not given: once more, a moment later, before saying none fits.
+        if (pick && !own && run === this.run) { await new Promise((r) => setTimeout(r, 1500)); await this.afterAd(run); if (run === this.run) own = await read(); }
         if (run !== this.run) return;
         note('captions', { track: pick?.track ?? null, sung: pick?.sung, own: own?.map((c) => [c.start, c.text, c.words?.map((w) => [w.start, w.text])]) ?? null });
         // The sites were asked a moment ago: not again for this.
-        answer = await lookUp({ ...q, fresh: false, again: how.again || how.fresh, captions: { own: own ?? [], auto: pick?.track.auto ?? true, sung: pick?.sung ?? false, lang: pick?.track.lang ?? '' } });
+        answer = await lookUp({ ...q, fresh: false, again: how.again || how.fresh, captions: { own: own ?? [], auto: pick?.track.auto ?? true, sung: pick?.sung ?? false, lang: pick?.track.lang ?? '', ...(pick && !own ? { unread: true } : {}) } });
       }
     } catch (e) { answer = { none: `failed: ${(e as Error)?.message ?? e}` }; }
     if (run !== this.run) return;
@@ -173,7 +181,15 @@ export class Session {
   /** For the popup. */
   private status(): Status {
     const f = this.found;
-    return { video: location.pathname === '/watch', known: !!this.info, song: this.asksHere(), searching: this.searching, found: f && { title: f.title, artist: f.artist, from: f.credit?.name ?? null }, none: !!this.why, unsure: this.unsure, refused: !!this.refused.length };
+    return { video: location.pathname === '/watch', known: !!this.info, song: this.asksHere(), searching: this.searching, found: f && { title: f.title, artist: f.artist, from: f.credit?.name ?? null }, none: !!this.why, unsure: this.unsure, refused: !!this.refused.length, own: this.written && !this.ours };
+  }
+  /** Our words on a lyric video, or its own again. */
+  private async showOurs(on: boolean) {
+    if (!this.info || !this.written || this.ours === on) return;
+    this.ours = on; void saveOurs(this.info.id, on);
+    const run = ++this.run;
+    if (on) { this.offered = false; this.controls.refresh(); await this.search(run); return; }
+    this.found = null; this.why = null; this.unsure = false; this.searching = false; this.watchAd?.disconnect(); this.apply();
   }
   private async itIsASong() {
     if (!this.info || this.sure) return;
@@ -203,7 +219,16 @@ export class Session {
   }
 
   private ad = () => !!document.getElementById('movie_player')?.classList.contains('ad-showing');
-  private async afterAd(run: number) { while (run === this.run && this.ad()) await new Promise((r) => setTimeout(r, 400)); }
+  /** Past the ad, and the song back in the player: until it is, the player has no captions of the song to give. */
+  private async afterAd(run: number) {
+    // A tab never shown loads no video at all: nothing to read until the listener comes to it.
+    if (document.hidden) await new Promise<void>((r) => { const on = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', on); r(); } }; document.addEventListener('visibilitychange', on); });
+    for (let waited = 0; run === this.run; waited += 400) {
+      if (this.ad()) waited = 0;
+      else if ((this.player?.querySelector('video')?.readyState ?? 4) >= 2 || waited >= 10_000) return;
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  }
 
   /** Makes the page what it should be now: the stage up or down. Safe to call at any time. */
   private apply() {
@@ -249,7 +274,7 @@ export class Session {
   private switched() { this.apply(); if (this.settings.on && this.info && !this.found && (!this.why || this.unsure) && !this.searching) void this.search(++this.run); }
   private setNudge(d: number) { if (!this.info) return; this.nudge = Math.round((this.nudge + d) * 10) / 10; void saveNudge(this.info.id, this.nudge); if (this.stage) this.stage.offset = this.nudge; this.controls.refresh(); }
   private leavePage() { this.controls.close(); }
-  private clear() { this.watchAd?.disconnect(); this.offered = false; this.lower(); this.found = null; this.why = null; this.info = null; this.unsure = false; this.searching = false; this.refused = []; this.sure = false; this.controls.unmount(); }
+  private clear() { this.watchAd?.disconnect(); this.offered = false; this.lower(); this.found = null; this.why = null; this.info = null; this.unsure = false; this.searching = false; this.refused = []; this.sure = false; this.written = false; this.ours = false; this.controls.unmount(); }
   /** Test build: the state of things whenever it changes, and how smoothly it runs. */
   private keepDiary() {
     addEventListener('error', (e) => { if (/extension/.test(e.filename + (e.error?.stack ?? ''))) note('error', { error: String(e.error?.stack ?? e.message) }); });

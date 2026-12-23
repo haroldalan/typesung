@@ -30,7 +30,7 @@ A title can be read in more than one way, so each may be asked a few times about
 |:---|:---|:---|
 | Your settings: whether you said yes, on or off, look, main line and the line beneath it | Your browser's sync storage, which your browser may copy to your other devices | Until you remove the extension |
 | Lyrics found, by video id | This device | A month; a video with no lyrics, a day. About 300 songs at most, the oldest leaving first. Older ones may be shown if the databases can't be reached |
-| The timing you set for a video, lyrics you said were not the song's, and videos you said are songs | This device | Until you undo them or remove the extension |
+| The timing you set for a video, lyrics you said were not the song's, videos you said are songs, and lyric videos you wanted our words on | This device | Until you undo them or remove the extension |
 
 Removing the extension removes what is on the device.
 

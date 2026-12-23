@@ -101,6 +101,23 @@ export function singer(artist: string, title: string): string {
   return (names.length ? names : parts).slice(0, 4).join(', ') || artist;
 }
 
+/**
+ * Filed under this length, but timed to a recording of another: line for line the same times stand under a
+ * length well away from it, and more often. Somebody saved the album's lyrics while a longer film cut played.
+ */
+export function misfiled(c: Pick<Copy, 'seconds' | 'lines'>, copies: Pick<Copy, 'seconds' | 'lines'>[]): boolean {
+  const times = (x: Pick<Copy, 'lines'>) => x.lines.filter((l) => l.text).map((l) => l.start), mine = times(c);
+  if (c.seconds === null) return false;
+  let here = 0, elsewhere = 0;
+  for (const o of copies) {
+    if (o.seconds === null) continue;
+    const t = times(o);
+    if (t.length !== mine.length || !t.every((s, i) => Math.abs(s - mine[i]) < 0.05)) continue;
+    if (Math.abs(o.seconds - c.seconds) > TAIL) elsewhere++; else here++;
+  }
+  return elsewhere > here;
+}
+
 const wordy = (c: Copy) => c.lines.filter((l) => l.text).length >= 4;
 
 interface Fitted { copy: Copy; lines: Copy['lines']; fit: Found['fit'] }
@@ -120,15 +137,17 @@ export function choose(copies: Copy[], info: VideoInfo, named: Named, captions: 
   // A copy in the song's own letters before one spelled out in ours.
   const own = same.filter((c) => songScript(c.lines.map((l) => l.text)) !== 'Latn');
   const pool = own.length ? own : same;
+  // Whose length can be believed.
+  const measured = pool.filter((c) => c.seconds !== null && !misfiled(c, same));
   if (!named.altered) {
-    const near = pool.filter((c) => c.seconds !== null && Math.abs(c.seconds - info.seconds) <= 1.6);
+    const near = measured.filter((c) => Math.abs(c.seconds! - info.seconds) <= 1.6);
     if (near.length) { const c = agreed(near); return { copy: c, lines: c.lines, fit: 'length' }; }
     // A copy a little longer or shorter, an album's fade: only where nobody has one that fits.
-    if (named.audio) { const c2 = pool.filter((c) => c.seconds !== null && Math.abs(c.seconds - info.seconds) <= 3); if (c2.length) { const c = agreed(c2); return { copy: c, lines: c.lines, fit: 'length' }; } }
+    if (named.audio) { const c2 = measured.filter((c) => Math.abs(c.seconds! - info.seconds) <= 3); if (c2.length) { const c = agreed(c2); return { copy: c, lines: c.lines, fit: 'length' }; } }
   }
   if (loose) {
     if (!named.lyric || named.altered || (captions && sungCaptions(captions).length >= 8)) return null;
-    const c = pool.filter((c) => c.seconds !== null && Math.abs(c.seconds - info.seconds) <= TAIL);
+    const c = measured.filter((c) => Math.abs(c.seconds! - info.seconds) <= TAIL);
     return c.length ? { copy: agreed(c), lines: agreed(c).lines, fit: 'length' } : null;
   }
   if (!captions) return info.captions.length ? 'captions' : null;
@@ -160,6 +179,16 @@ export function withWords(got: Fitted, copies: Copy[], named: Named): Fitted {
   return got;
 }
 const moved = (lines: Copy['lines'], shift: number[]): Copy['lines'] => lines.map((l, i) => ({ ...l, start: l.start + shift[i], ...(l.end ? { end: l.end + shift[i] } : {}), words: l.words?.map((w) => ({ ...w, start: w.start + shift[i], end: w.end + shift[i] })) ?? null }));
+
+/** Words English can't do without, and songs spelled out in our letters from Hindi, Tamil or Korean hardly have. */
+const ENGLISH = /^(?:the|you|your|my|and|of|are|this|that|with|for|will|we|don't|won't|i'm|i|it's|what|from|when)$/;
+/** English all through, in a song that isn't: a translation, whatever the captions are labelled. */
+export function translated(texts: string[], /** The captions' own label. */ lang: string, /** Copies of the song, as it is sung. */ copies: { lines: { text: string }[] }[]): boolean {
+  if (songScript(texts) !== 'Latn') return false;
+  const words = texts.join(' ').toLowerCase().replace(/\u2019/g, "'").split(/[^\p{L}']+/u).filter(Boolean);
+  if (words.length < 20 || words.filter((w) => ENGLISH.test(w)).length < words.length * 0.12) return false;
+  return !!lang && !/^en\b/i.test(lang) || copies.some((c) => songScript(c.lines.map((l) => l.text)) !== 'Latn');
+}
 
 /** Lyrics that the video's makers wrote as its captions, in the language it is sung in. */
 export function captionsAsLyrics(captions: Caption[], info: VideoInfo): Copy['lines'] | null {
@@ -267,7 +296,7 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
     if (mine && !captions) return { needsCaptions: true };
     if (captions?.own && captions.sung && !captions.auto && (named.songlike || info.category === 'Music')) {
       const lines = captionsAsLyrics(captions.own, info);
-      if (lines && !refused(lines)) return { found: await dress({ title: named.names[0].title, artist: named.names[0].artists[0] ?? info.author, lines: finish(lines, info.seconds), fit: 'captions-text', credit: null }, captions.lang) };
+      if (lines && !refused(lines) && !translated(lines.map((l) => l.text), captions.lang, copies.filter((c) => sameSong(c, names)))) return { found: await dress({ title: named.names[0].title, artist: named.names[0].artists[0] ?? info.author, lines: finish(lines, info.seconds), fit: 'captions-text', credit: null }, captions.lang) };
     }
     return { none: copies.length ? 'no copy fits this video' : 'no lyrics found', ...(missed || captions?.unread ? { unsure: true } : {}) };
   }

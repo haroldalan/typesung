@@ -47,3 +47,8 @@ describe('songs filed under something other than Music', () => {
   });
   it('and other videos still are not', () => { for (const t of ['Some Film 2 Trailer | A Star', 'Paper Moon Video Song Reaction | Some TV', 'Making of Paper Moon Video Song', 'A day at the film studio | Vlog', 'Lyrical miracles in cooking']) expect(may(t), t).toBe(false); });
 });
+
+it('knows a video with the words already in it by its title', () => {
+  for (const t of ['PAPER MOON (with A Singer) | A Band | Some Line Of It Lyrical', 'Paper Moon - Lyrical Video | Some Film', 'Paper Moon Lyric Video', 'Paper Moon (Lyrics)', 'Lyrical: Paper Moon | Some Film']) expect(readTitle(t, 'Some TV').written, t).toBe(true);
+  for (const t of ['Paper Moon Video Song | Some Film', 'Paper Moon (Official Video)']) expect(readTitle(t, 'Some TV').written, t).toBe(false);
+});

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { find, LONGER, PATIENCE, singer } from '../src/background/find';
+import { translated, find, LONGER, PATIENCE, singer } from '../src/background/find';
 import { marksOf } from '../src/shared/refused';
 import type { VideoInfo } from '../src/shared/video';
 
@@ -67,6 +67,20 @@ describe('looking a song up', () => {
     // Another song of that length, whatever the video is.
     expect(await at('The Test Pattern - Silver Morning (Lyric Video)', 204)).toHaveProperty('none');
   });
+  it('does not believe a length when the same times are filed under another', async () => {
+    const at = (seconds: number) => ({ trackName: 'Paper Lanterns', artistName: 'The Test Pattern', duration: seconds, syncedLyrics: lrc });
+    const given = async (lengths: number[], more: any[] = [], seconds = 240) => { sites(async () => new Response(JSON.stringify([...lengths.map(at), ...more])), async () => none()); return await find({ ...info(), title: 'The Test Pattern - Paper Lanterns (Video Song)', seconds }, null) as any; };
+    // A film cut with a scene before the song, and the album's lyrics saved under its length.
+    expect(await given([241, 198, 198, 197])).toHaveProperty('none');
+    expect((await given([198, 198, 241], [], 198)).found.fit).toBe('length');
+    // A few seconds more at the end, or nobody to say otherwise.
+    expect(await given([241, 237, 237, 236])).toHaveProperty('found');
+    expect(await given([241])).toHaveProperty('found');
+    expect(await given([241, 198])).toHaveProperty('found');
+    // Timed to the film cut itself: other times than the album's.
+    const cut = { ...at(240), syncedLyrics: lrc.replace(/\[00:/g, '[01:') };
+    expect((await given([241, 198, 198], [cut])).found.lines[0].start).toBe(70);
+  });
   it('and not where the captions are other words', async () => {
     const own = Array.from({ length: 12 }, (_, i) => ({ start: 5 + i * 5.3, end: 8 + i * 5.3, text: `quite another thing said here ${'abcdefghijkl'[i]}` })), track = { id: 'en', lang: 'en', auto: true };
     sites(async () => none(), async () => none(), music(theirs));
@@ -75,6 +89,24 @@ describe('looking a song up', () => {
     expect(await find(v, { own, auto: true, sung: true, lang: 'en' })).toHaveProperty('none');
     // Nothing but "[Music]" says nothing against it.
     expect(await find(v, { own: own.map((c) => ({ ...c, text: '[Music]' })), auto: true, sung: true, lang: 'en' })).toHaveProperty('found');
+  });
+  it("does not take a translation for the song's own words, whatever the captions are labelled", async () => {
+    const english = ['Over the river I will wait for you', 'My lantern and your silver morning', 'What will the water say to you', 'This is the road that we are walking', 'Won\u2019t you carry me with your song', 'You are the paper moon of my heart'];
+    const tamil = ['\u0ba8\u0bbf\u0bb2\u0bbe \u0bb5\u0bbe', '\u0b95\u0bbe\u0b95\u0bbf\u0ba4 \u0bb5\u0bbf\u0bb3\u0b95\u0bcd\u0b95\u0bc1', '\u0b86\u0bb1\u0bc1 \u0baa\u0bbe\u0b9f\u0bc1\u0ba4\u0bc1'], spelled = ['nila vaa en nenjil', 'kaagitha vilakku eriyuthe', 'aaru paaduthu kelu kanne', 'un kural ketkum neram', 'main to is raat ka the', 'tere liye me hi hoon'];
+    const at = async (texts: string[], lang: string) => {
+      sites(async () => none(), async () => none());
+      const own = Array.from({ length: 18 }, (_, i) => ({ start: 5 + i * 5, end: 8 + i * 5, text: texts[i % texts.length] }));
+      return await find({ ...info(), captions: [{ id: `.${lang}`, lang, auto: false }] }, { own, auto: false, sung: true, lang }) as any;
+    };
+    expect(await at(english, 'ta')).toHaveProperty('none');
+    expect((await at(english, 'en')).found?.fit).toBe('captions-text');
+    expect((await at(tamil, 'ta')).found?.fit).toBe('captions-text');
+    expect((await at([...tamil, ...english.slice(0, 2)], 'ta')).found?.fit).toBe('captions-text');
+    expect((await at(spelled, 'ta')).found?.fit).toBe('captions-text');
+  });
+  it('knows a translation labelled English by how the song is sung', () => {
+    const english = Array.from({ length: 8 }, () => 'You are the moon of my heart and I will wait for you'), copy = (text: string) => ({ lines: [{ text }] });
+    expect(translated(english, 'en', [copy('\u0ba8\u0bbf\u0bb2\u0bbe \u0bb5\u0bbe')])).toBe(true); expect(translated(english, 'en', [copy('You are the moon')])).toBe(false); expect(translated(english, 'en', [])).toBe(false);
   });
   it('looks up what does not look like a song only when the listener says it is one', async () => {
     const v = () => ({ ...info(), title: 'Paper Lanterns - The Test Pattern', category: 'People', artistChannel: false });

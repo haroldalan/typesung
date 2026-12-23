@@ -6,8 +6,8 @@ import { DEFAULTS, type Settings } from '../src/content/settings';
 const open = (settings: Settings) => {
   const set = vi.fn(), player = document.createElement('div');
   document.body.replaceChildren(player);
-  const view: View = { settings, found: null, nudge: 0, why: null, unsure: false, searching: false, refused: 0, look: 'bold' };
-  new Controls({ set, nudge() {}, refuse() {}, undo() {}, search() {} }, () => view).ask(player);
+  const view: View = { settings, found: null, nudge: 0, why: null, unsure: false, searching: false, refused: 0, look: 'bold', written: false, ours: false };
+  new Controls({ set, nudge() {}, refuse() {}, undo() {}, search() {}, ours() {} }, () => view).ask(player);
   const root = () => player.querySelector('.lv-panel')?.shadowRoot ?? null;
   return { set, root, press: (k: string) => root()!.querySelector<HTMLElement>(`[data-k="${k}"]`)!.click() };
 };
@@ -25,3 +25,25 @@ it('only "Turn on" agrees', () => {
   expect(no.set).toHaveBeenCalledWith({ on: false }); expect(no.root()).toBeNull();
 });
 it('is asked once: afterwards the usual panel opens', () => expect(open({ ...DEFAULTS, agreed: true }).root()!.querySelector('[data-k=on]')).not.toBeNull());
+it('the open panel is drawn again only when what it shows has changed', () => {
+  const player = document.createElement('div'); document.body.replaceChildren(player);
+  let view: View = { settings: { ...DEFAULTS, agreed: true }, found: null, nudge: 0, why: null, unsure: false, searching: true, refused: 0, look: 'bold', written: false, ours: false };
+  const c = new Controls({ set() {}, nudge() {}, refuse() {}, undo() {}, search() {}, ours() {} }, () => view); c.ask(player);
+  const panel = () => player.querySelector('.lv-panel')!.shadowRoot!.querySelector('.p')!, first = panel();
+  // As the mouse comes and goes: the same things, asked for again.
+  view = { ...view, settings: { ...view.settings } }; c.refresh(); c.refresh(); expect(panel()).toBe(first);
+  view = { ...view, searching: false, why: 'no lyrics found' }; c.refresh(); expect(panel()).not.toBe(first); expect(panel().textContent).toContain('No lyrics that fit');
+  c.close(); c.ask(player); expect(panel().textContent).toContain('No lyrics that fit');
+});
+it('a lyric video is left alone, and ours are a press away', () => {
+  const player = document.createElement('div'); document.body.replaceChildren(player);
+  let view: View = { settings: DEFAULTS, found: null, nudge: 0, why: null, unsure: false, searching: false, refused: 0, look: 'bold', written: true, ours: false };
+  const ours = vi.fn(), c = new Controls({ set() {}, nudge() {}, refuse() {}, undo() {}, search() {}, ours }, () => view); c.ask(player);
+  const root = player.querySelector('.lv-panel')!.shadowRoot!, press = (k: string) => root.querySelector<HTMLElement>(`[data-k=${k}]`)!.click();
+  // Nothing is looked up for it, so nothing is asked either, even of a new listener.
+  expect(root.textContent).toContain('This video already has lyrics.'); expect(root.querySelector('[data-k=yes]')).toBeNull();
+  press('ours'); expect(ours).toHaveBeenLastCalledWith(true);
+  // Asked for: now there is something to send, and the question comes first.
+  view = { ...view, ours: true }; c.refresh(); expect(root.querySelector('[data-k=yes]')).not.toBeNull();
+  view = { ...view, settings: { ...DEFAULTS, agreed: true }, why: 'no lyrics found' }; c.refresh(); press('theirs'); expect(ours).toHaveBeenLastCalledWith(false);
+});

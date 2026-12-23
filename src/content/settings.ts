@@ -11,6 +11,9 @@ export const saveNudge = (id: string, v: number) => (v ? chrome.storage.local.se
 /** What the listener refused for this video: lyrics that are not its own. */
 export async function refusedOf(id: string): Promise<Marks[]> { return ((await chrome.storage.local.get(`refused:${id}`))[`refused:${id}`] as Marks[]) ?? []; }
 export const saveRefused = (id: string, v: Marks[]) => (v.length ? chrome.storage.local.set({ [`refused:${id}`]: v }) : chrome.storage.local.remove(`refused:${id}`));
+/** Lyric videos the listener wants our words on all the same. */
+export async function oursOn(id: string): Promise<boolean> { return !!(await chrome.storage.local.get(`ours:${id}`))[`ours:${id}`]; }
+export const saveOurs = (id: string, on: boolean) => (on ? chrome.storage.local.set({ [`ours:${id}`]: true }) : chrome.storage.local.remove(`ours:${id}`));
 /** Videos the listener said are songs, though they don't look like one. */
 export async function sureOf(id: string): Promise<boolean> { return !!(await chrome.storage.local.get(`song:${id}`))[`song:${id}`]; }
 export const saveSure = (id: string) => chrome.storage.local.set({ [`song:${id}`]: true });

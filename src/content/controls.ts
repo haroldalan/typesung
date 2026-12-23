@@ -2,8 +2,8 @@
 import type { Settings } from './settings';
 import type { Found } from '../shared/video';
 
-export interface Actions { set(patch: Partial<Settings>): void; nudge(by: number): void; /** "Not this song's lyrics." */ refuse(): void; undo(): void; search(): void }
-export interface View { settings: Settings; found: Found | null; nudge: number; why: string | null; unsure: boolean; searching: boolean; /** How many lyrics the listener has refused for this video. */ refused: number; look: string }
+export interface Actions { set(patch: Partial<Settings>): void; nudge(by: number): void; /** "Not this song's lyrics." */ refuse(): void; undo(): void; search(): void; /** Our words on a lyric video, or its own. */ ours(on: boolean): void }
+export interface View { settings: Settings; found: Found | null; nudge: number; why: string | null; unsure: boolean; searching: boolean; /** How many lyrics the listener has refused for this video. */ refused: number; look: string; /** A lyric video: the words are in the picture already. */ written: boolean; /** The listener wants ours on it all the same. */ ours: boolean }
 
 /** A singer with a line of words passing behind. */
 function icon(): SVGSVGElement {
@@ -16,8 +16,7 @@ function icon(): SVGSVGElement {
 
 const CSS = `
 :host{all:initial;display:block;position:absolute;right:16px;bottom:74px;z-index:2400;font:500 13px/1.35 Roboto,Arial,sans-serif;color:#fff}
-.p{width:268px;padding:6px 0;border-radius:14px;background:rgba(22,22,24,.78);backdrop-filter:blur(28px) saturate(1.5);box-shadow:0 8px 40px rgba(0,0,0,.4),inset 0 0 0 .5px rgba(255,255,255,.14);animation:in .16s ease-out}
-@keyframes in{from{opacity:0;transform:translateY(6px)}}
+.p{width:268px;padding:6px 0;border-radius:14px;background:rgba(22,22,24,.78);backdrop-filter:blur(28px) saturate(1.5);box-shadow:0 8px 40px rgba(0,0,0,.4),inset 0 0 0 .5px rgba(255,255,255,.14)}
 .r{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 16px;min-height:22px}
 button{all:unset;cursor:pointer;box-sizing:border-box}button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .sw{width:36px;height:20px;border-radius:10px;background:rgba(255,255,255,.26);position:relative;transition:background .15s}.sw::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}.sw[aria-checked=true]{background:#fff}.sw[aria-checked=true]::after{transform:translateX(16px);background:#141416}
@@ -31,6 +30,8 @@ button{all:unset;cursor:pointer;box-sizing:border-box}button:focus-visible{outli
 export class Controls {
   private button: HTMLButtonElement | null = null;
   private host: HTMLElement | null = null;
+  /** What the open panel shows. */
+  private drawn: unknown[] = [];
   constructor(private act: Actions, private view: () => View) {
     addEventListener('pointerdown', (e) => { if (this.host && !e.composedPath().includes(this.host) && !(this.button && e.composedPath().includes(this.button))) this.close(); }, true);
     addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.host) { this.close(); this.button?.focus(); } }, true);
@@ -53,7 +54,7 @@ export class Controls {
   unmount() { this.close(); this.button?.remove(); this.button = null; }
   close() { this.host?.remove(); this.host = null; }
   refresh() {
-    if (this.button) { const { settings: s, found, why } = this.view(), none = s.on && !found && !!why; this.button.style.opacity = none ? '.5' : ''; this.button.title = none ? 'Lyric video: no lyrics' : 'Lyric video'; }
+    if (this.button) { const { settings: s, found, why, written, ours } = this.view(), own = written && !ours, none = s.on && !found && (own || !!why); this.button.style.opacity = none ? '.5' : ''; this.button.title = none ? `Lyric video: ${own ? 'this one has its own lyrics' : 'no lyrics'}` : 'Lyric video'; }
     if (this.host) this.draw();
   }
 
@@ -63,15 +64,22 @@ export class Controls {
     this.host.attachShadow({ mode: 'open' });
     for (const ev of ['click', 'dblclick', 'keydown', 'mousedown']) this.host.addEventListener(ev, (e) => { if ((e as KeyboardEvent).key !== 'Escape') e.stopPropagation(); });
     player.append(this.host);
+    this.drawn = [];
     this.draw();
+    // Once, as it opens: not each time something in it changes.
+    this.host.animate?.([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'ease-out' });
   }
   private draw() {
-    const { settings: s, found, nudge, unsure, searching, refused } = this.view();
+    const { settings: s, found, nudge, why, unsure, searching, refused, written, ours } = this.view(), own = written && !ours;
+    // The page asks for this whenever the player changes, the mouse coming and going too. Drawn again, buttons would be swapped under the pointer.
+    const now = [JSON.stringify(s), found, nudge, why, unsure, searching, refused, written, ours];
+    if (now.length === this.drawn.length && now.every((x, i) => x === this.drawn[i])) return;
+    this.drawn = now;
     const root = this.host!.shadowRoot!;
     const focus = (root.activeElement as HTMLElement | null)?.dataset.k;
     const el = (tag: string, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); e.append(...kids); return e; };
     const sw = (k: string, on: boolean, label: string, f: () => void) => { const b = el('button', { class: 'sw', role: 'switch', 'aria-checked': String(on), 'aria-label': label, 'data-k': k }); b.onclick = f; return el('div', { class: 'r' }, label, b); };
-    if (!s.agreed) {
+    if (!s.agreed && !own) {
       const yes = el('button', { class: 'b y', 'data-k': 'yes' }, 'Turn on'), no = el('button', { class: 'b', 'data-k': 'no' }, 'Not now');
       yes.onclick = () => { this.close(); this.act.set({ on: true, agreed: true }); };
       no.onclick = () => { this.close(); this.act.set({ on: false }); };
@@ -99,12 +107,14 @@ export class Controls {
     const text = (k: string, label: string, f: () => void) => { const b = el('button', { class: 't', 'data-k': k }, label); b.onclick = f; return b; };
     const foot = el('div', { class: 'c d', role: 'status' }), c = found?.credit;
     const undo = refused ? [text('undo', 'Undo', () => this.act.undo())] : [];
-    if (searching) foot.append(el('div', {}, 'Looking for lyrics\u2026'), ...(undo.length ? [el('div', {}, ...undo)] : []));
+    if (own) foot.append(el('div', {}, 'This video already has lyrics.'), el('div', {}, text('ours', 'Show ours anyway', () => this.act.ours(true))));
+    else if (searching) foot.append(el('div', {}, 'Looking for lyrics\u2026'), ...(undo.length ? [el('div', {}, ...undo)] : []));
     else if (found) {
       const from = el('div', {}, ...(c ? ['Lyrics from ', el('a', { href: c.url, target: '_blank', rel: 'noopener' }, c.name)] : ['Lyrics from the video\u2019s own captions']));
       if (c?.by) from.append(' \u00b7 submitted by ', c.byUrl ? el('a', { href: c.byUrl, target: '_blank', rel: 'noopener' }, c.by) : c.by);
       foot.append(from, el('div', {}, text('wrong', 'Not this song\u2019s lyrics?', () => this.act.refuse()), ...undo));
     } else foot.append(el('div', {}, refused ? 'No other lyrics fit this video.' : unsure ? 'The lyrics sites aren\u2019t answering.' : 'No lyrics that fit this video.'), el('div', {}, text('again', 'Search again', () => this.act.search()), ...undo));
+    if (written && ours) foot.append(el('div', {}, text('theirs', 'Use the video\u2019s own lyrics', () => this.act.ours(false))));
     panel.append(foot);
     root.replaceChildren(el('style', {}, CSS), panel);
     if (focus) root.querySelector<HTMLElement>(`[data-k="${focus}"]`)?.focus();

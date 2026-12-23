@@ -33,6 +33,8 @@ export default defineContentScript({
     async function captions(want: { lang: string; auto: boolean }): Promise<Caption[] | null> {
       const p = player();
       if (!p?.setOption) return null;
+      // Between an ad and the song nothing is loaded yet: a track asked for now is put on later, for the listener to see.
+      if ((p.querySelector('video')?.readyState ?? 4) < 1) return null;
       const before = (() => { try { return p.getOption('captions', 'track'); } catch { return null; } })();
       const wasOn = document.querySelector('.ytp-subtitles-button')?.getAttribute('aria-pressed') === 'true';
       const open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;

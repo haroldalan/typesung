@@ -9,6 +9,7 @@ A line gets one place and keeps it while the film cuts beneath it. It moves only
 - **Lyrics**: YouTube Music first, then Unison (by video, then by name), and LRCLIB only when neither will do. A copy of the video's own length is used as it is; any other is fitted to the video's captions; otherwise the makers' own captions.
 - **On the device**: finding the people and the faces in the picture, and reading other scripts. No video or sound leaves the browser.
 - **When it goes wrong**: "Not this song's lyrics?" takes the words down for good on that video, and puts up others if others fit. A lyrics site that doesn't answer is asked again by itself, three times within a minute and a half; after that, "Search again".
+- **Lyric videos** are left alone: their words are in the picture already, so nothing is looked up or drawn. The button offers ours anyway, for that video.
 - **Controls**: one button in YouTube's player bar, on songs only. On or off, look, main line (original or romanized) and whether the other stands beneath, timing. The toolbar button's popup has the same settings, says what is happening on the video, and can have a video looked up that doesn't look like a song.
 
 ## Work on it
