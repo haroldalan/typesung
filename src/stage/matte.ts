@@ -1,15 +1,15 @@
-/** The line to the hidden frame that finds people (entrypoints/matte). */
-export class MatteLink {
+/** A line to one of our hidden frames, which look at pictures: one finds people (entrypoints/matte), one finds faces (entrypoints/faces). */
+export class Looker<T> {
   ready = false;
   failed = false;
   private frame: HTMLIFrameElement;
   private port: MessagePort | null = null;
-  private waiting = new Map<number, (m: ImageBitmap | null) => void>();
+  private waiting = new Map<number, (answer: T | null) => void>();
   private next = 1;
   /** Mean time from a frame going out to its answer, ms. */
   took = 12;
 
-  constructor(url: string) {
+  constructor(url: string, private read: (reply: any) => T | null) {
     const f = (this.frame = document.createElement('iframe'));
     f.src = url;
     f.tabIndex = -1;
@@ -22,14 +22,14 @@ export class MatteLink {
         const d = e.data;
         if (d.ready) this.ready = true;
         else if (d.id == null) this.failed = true;
-        else { const done = this.waiting.get(d.id); this.waiting.delete(d.id); done?.(d.mask ?? null); }
+        else { const done = this.waiting.get(d.id); this.waiting.delete(d.id); done?.(this.read(d)); }
       };
-      f.contentWindow!.postMessage('lv-matte-port', new URL(url).origin, [ch.port2]);
+      f.contentWindow!.postMessage('lv-port', new URL(url).origin, [ch.port2]);
     };
     document.documentElement.append(f);
   }
   get inFlight() { return this.waiting.size; }
-  async find(bitmap: ImageBitmap): Promise<ImageBitmap | null> {
+  async find(bitmap: ImageBitmap): Promise<T | null> {
     if (!this.port || !this.ready) { bitmap.close(); return null; }
     const id = this.next++;
     const t0 = performance.now();

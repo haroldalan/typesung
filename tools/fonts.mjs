@@ -13,6 +13,8 @@ const FACES = [
   ['SerifItalic', '@fontsource-variable/playfair', 'opsz-italic.css', /latin|cyrillic/, '300 900', null],
   ['BlackHan', '@fontsource/black-han-sans', '400.css', null, '100 900', null],
   ['Dela', '@fontsource/dela-gothic-one', '400.css', null, '100 900', null],
+  ['SansKR', '@fontsource-variable/noto-sans-kr', 'index.css', null, '100 900', null],
+  ['SansJP', '@fontsource-variable/noto-sans-jp', 'index.css', null, '100 900', null],
   ['SerifKR', '@fontsource-variable/noto-serif-kr', 'index.css', null, '200 900', null],
   ['SerifJP', '@fontsource-variable/noto-serif-jp', 'index.css', null, '200 900', null],
   ['AnekDeva', '@fontsource-variable/anek-devanagari', 'standard.css', /devanagari/, '100 800', '75% 125%'],

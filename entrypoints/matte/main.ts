@@ -32,7 +32,7 @@ async function run(m: { id: number; bitmap: ImageBitmap }) {
 }
 
 addEventListener('message', (e) => {
-  if (e.data !== 'lv-matte-port' || !e.ports[0] || port) return;
+  if (e.data !== 'lv-port' || !e.ports[0] || port) return;
   port = e.ports[0];
   port.onmessage = (ev) => run(ev.data);
   seg.initialize().then(() => port!.postMessage({ ready: true }), (err: unknown) => port!.postMessage({ error: String(err) }));

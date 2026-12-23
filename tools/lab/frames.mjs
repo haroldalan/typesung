@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 const [name = 'f', n = '6', gap = '700'] = process.argv.slice(2);
 const root = new URL('../../', import.meta.url).pathname;
-const res = await fetch('http://127.0.0.1:9555/', { method: 'POST', body: `const out=[];for(let i=0;i<${n};i++){const t0=Date.now();await page.screenshot({path:root+'/shots/${name}-'+i+'.jpg',type:'jpeg',quality:82,captureBeyondViewport:false});out.push(await page.evaluate(()=>window.__st?.peek?.()??JSON.parse(document.documentElement.dataset.lvPeek??'null')));await sleep(Math.max(0,${gap}-(Date.now()-t0)));}return out.map(o=>o&&(o.t==null?o:{t:+o.t.toFixed(1),s:o.scenes,ppl:+o.people.toFixed(2),sure:+o.sure.toFixed(2),fps:Math.round(o.fps),ms:+o.frame.toFixed(1),mt:Math.round(o.matte),res:o.res,tier:o.tier,fit:o.fit,look:o.look,pic:o.pic}));` });
+const res = await fetch('http://127.0.0.1:9555/', { method: 'POST', body: `const out=[];for(let i=0;i<${n};i++){const t0=Date.now();await page.screenshot({path:root+'/shots/${name}-'+i+'.jpg',type:'jpeg',quality:82,captureBeyondViewport:false});out.push(await page.evaluate(()=>window.__st?.peek?.()??JSON.parse(document.documentElement.dataset.lvPeek??'null')));await sleep(Math.max(0,${gap}-(Date.now()-t0)));}return out.map(o=>o&&(o.t==null?o:{t:+o.t.toFixed(1),s:o.scenes,ppl:+o.people.toFixed(2),sure:+o.sure.toFixed(2),fps:Math.round(o.fps),ms:+o.frame.toFixed(1),mt:Math.round(o.matte),fc:Math.round(o.faces),res:o.res,tier:o.tier,fit:o.fit,look:o.look,pic:o.pic}));` });
 const d = await res.json(); if (!d.ok) { console.error(d.error); process.exit(1); }
 for (const o of d.out) console.log(JSON.stringify(o));
 const files = Array.from({ length: Number(n) }, (_, i) => ['-i', `${root}shots/${name}-${i}.jpg`]).flat();

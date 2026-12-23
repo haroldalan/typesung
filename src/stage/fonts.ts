@@ -52,8 +52,10 @@ export interface Voice {
 
 export const VOICES = {
   loud: { family: `${fam('Grotesk', 'BlackHan', 'Dela', 'AnekDeva', 'AnekTamil')}, "Arial Black", system-ui, sans-serif`, weight: 860, caps: true, elastic: true, tracking: -0.03, space: 0.27 },
+  /** The same hand, speaking: verses. */
+  plain: { family: `${fam('Grotesk', 'SansKR', 'SansJP', 'AnekDeva', 'AnekTamil')}, system-ui, sans-serif`, weight: 700, caps: false, elastic: false, tracking: -0.022, space: 0.25 },
   serif: { family: `${fam('Serif', 'SerifKR', 'SerifJP', 'AnekDeva', 'AnekTamil')}, Georgia, serif`, weight: 480, caps: false, elastic: false, tracking: -0.03, space: 0.22 },
   italic: { family: `${fam('SerifItalic', 'SerifKR', 'SerifJP', 'AnekDeva', 'AnekTamil')}, Georgia, serif`, weight: 470, caps: false, elastic: false, tracking: -0.025, space: 0.22 },
-  small: { family: `${fam('Grotesk', 'AnekDeva', 'AnekTamil')}, system-ui, sans-serif`, weight: 560, caps: false, elastic: false, tracking: 0.005, space: 0.28 },
+  small: { family: `${fam('Grotesk', 'SansKR', 'SansJP', 'AnekDeva', 'AnekTamil')}, system-ui, sans-serif`, weight: 560, caps: false, elastic: false, tracking: 0.005, space: 0.28 },
 } satisfies Record<string, Voice>;
 export type VoiceName = keyof typeof VOICES;

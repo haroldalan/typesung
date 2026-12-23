@@ -60,7 +60,12 @@ function rowOf(words: { index: number; text: string }[], voice: VoiceName, stret
 
 /** Words that carry no weight: a poster never shouts them. */
 const LIGHT = new Set('you we he she they a an and the of to in on at by for from with as is it its it\'s be am are was or but so that this than then if i\'m i you\'re my your me de la el los las un una y o que en del al mi tu se lo le les et du des je ka ke ki ko se hai'.split(' '));
-const light = (w: string) => LIGHT.has(w.toLowerCase().replace(/\u2019/g, "'").replace(/[^\p{L}\p{N}\p{M}']/gu, ''));
+/** Sung sounds: ah-oh, ayy, na na, yeah. */
+const SOUND = /^(?:a+y*h*|o+h*|u+h+|e+h*|h[ae]*y+|h[ua]+h?|m+|hm+|y+e+a*h*|ya+h*|wo+a*h*|la+|na+|da+|do+|ba+|ooh+|아+|오+|우+|예+|야+)$/;
+export const light = (w: string) => {
+  const bare = w.toLowerCase().replace(/\u2019/g, "'").replace(/[^\p{L}\p{N}\p{M}'-]/gu, '');
+  return LIGHT.has(bare) || bare.split('-').every((p) => !p || SOUND.test(p));
+};
 
 export interface LockupOptions { words: string[]; voice: VoiceName | ((row: number, rows: number) => VoiceName); width: number; height: number; maxRows: number; gap: number; align?: 'left' | 'right' | 'center'; minSize: number; maxRowHeight: number }
 
@@ -90,16 +95,20 @@ export function lockup(o: LockupOptions): Block {
       }
       return pick!;
     });
-    const hs = rows.map((r) => r.size * (r.row.up + r.row.down * 0.6));
+    // A row of nothing but small words or sounds doesn't fill the block: it stays under the rows that say something.
+    const weak = groups.map((g) => g.every((w) => light(w.text)));
+    const tall = (r: { row: Row; size: number }) => r.size * (r.row.up + r.row.down * 0.6);
+    const said = Math.min(...rows.filter((_, i) => !weak[i]).map(tall));
+    if (Number.isFinite(said)) rows.forEach((r, i) => { if (weak[i] && tall(r) > said * 0.6) r.size *= (said * 0.6) / tall(r); });
+    const hs = rows.map(tall);
     const total = hs.reduce((a, b) => a + b, 0) + o.gap * (rows.length - 1);
     const filled = rows.map((r) => (r.size * r.row.width) / o.width);
     let score = Math.abs(Math.log(total / o.height)) * 2.2 + (total > o.height ? (total / o.height - 1) * 8 : 0);
     score += Math.max(...hs) / Math.min(...hs) > 3 ? 0.6 : 0;
     score += rows.filter((r) => r.size < o.minSize).length * 1.5;
-    score += filled.reduce((a, f) => a + (1 - f) * 1.1, 0);
+    score += filled.reduce((a, f, i) => a + (weak[i] ? 0 : (1 - f) * 1.1), 0);
     // The biggest row says something.
-    const weak = groups.map((g) => g.every((w) => light(w.text)));
-    if (n > 2) { score += weak.filter(Boolean).length * 0.4; if (weak[hs.indexOf(Math.max(...hs))]) score += 1.1; }
+    if (n > 2) { score += weak.filter(Boolean).length * 0.4; if (weak[hs.indexOf(Math.max(...hs))]) score += 2.4; }
     // A row left holding one tiny word reads as a mistake.
     score += groups.filter((g) => g.length === 1 && [...g[0].text].length <= 2 && n > 2).length * 0.5;
     if (!best || score < best.score) best = { score, rows };
@@ -145,7 +154,7 @@ export function paragraph(words: string[], voice: VoiceName, size: number, width
     if (rows.length > maxRows && size > 14) { size *= 0.9; continue; }
     // An even rag: a last row of one short word pulls one down from the row above.
     const last = rows[rows.length - 1];
-    if (rows.length > 1 && last.length === 1 && rows[rows.length - 2].length > 2) last.unshift(rows[rows.length - 2].pop()!);
+    if (rows.length > 1 && last.length === 1 && [...last[0].text].length < 9 && rows[rows.length - 2].length > 2) last.unshift(rows[rows.length - 2].pop()!);
     const capUp = ink(written('H', voice), voice, 'normal').up * size;
     const up = Math.max(capUp, ...words.map((w) => ink(written(w, voice), voice, 'normal').up * size));
     const widths = rows.map((r) => r.reduce((a, w) => a + w.adv, 0) + v.space * size * (r.length - 1));

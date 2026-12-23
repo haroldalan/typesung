@@ -159,7 +159,7 @@ export class Session {
       await loadFonts(`${song.title} ${song.artist} ${song.lines.map((l) => l.text + (l.romanized ?? '')).join(' ')}`, (f) => chrome.runtime.getURL(`/fonts/${f}` as any));
       if (run !== this.run || this.stage || !this.settings.on || this.ad()) return;
       this.guessedStill = false;
-      this.stage = new Stage({ host: this.player!, video, song, look, matteUrl: chrome.runtime.getURL('/matte.html'), before: this.player!.querySelector('.html5-video-container')?.nextSibling, onDead: () => { this.stage = null; document.documentElement.classList.remove('lv-live'); } });
+      this.stage = new Stage({ host: this.player!, video, song, look, matteUrl: chrome.runtime.getURL('/matte.html'), facesUrl: chrome.runtime.getURL('/faces.html' as any), before: this.player!.querySelector('.html5-video-container')?.nextSibling, onDead: () => { this.stage = null; document.documentElement.classList.remove('lv-live'); } });
       this.stage.offset = this.nudge;
       if (!this.settings.readings) this.stage.setReadings(false);
       document.documentElement.classList.add('lv-live');

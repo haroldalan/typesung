@@ -21,4 +21,4 @@ export interface Found {
   fit: 'video' | 'length' | 'captions' | 'captions-text';
   credit: Credit | null;
 }
-export type Answer = { found: Found } | { needsCaptions: true } | { none: string; /** A site did not answer: worth asking again. */ unsure?: boolean };
+export type Answer = { found: Found; /** A site did not answer: another copy may be better. */ unsure?: boolean } | { needsCaptions: true } | { none: string; /** A site did not answer: worth asking again. */ unsure?: boolean };

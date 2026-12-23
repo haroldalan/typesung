@@ -150,6 +150,8 @@ export function mayBeSong(info: VideoInfo, named: Named): boolean {
 }
 
 interface Gathered { copies: Copy[]; missed: number }
+/** Once one site has a copy that fits, the others get this much longer, ms: a site that hangs must not keep the song waiting. */
+export const PATIENCE = 1200;
 const memory = new Map<string, Promise<Gathered>>();
 async function gather(info: VideoInfo, named: Named): Promise<Gathered> {
   const kept = memory.get(info.id);
@@ -157,19 +159,31 @@ async function gather(info: VideoInfo, named: Named): Promise<Gathered> {
   const job = (async () => {
     let missed = 0;
     const quiet = <T>(p: Promise<T>) => p.catch(() => { missed++; return null; });
-    const [exact, ...rest] = await Promise.all([
+    const fits = (c: Copy) => wordy(c) && (c.exactVideo || (!named.altered && c.seconds !== null && Math.abs(c.seconds - info.seconds) <= 1.6 && sameSong(c, named.names) > 0));
+    const asked = [
       quiet(unisonByVideo(info.id)),
       ...named.names.slice(0, 4).flatMap((n) => [quiet(lrclib({ track_name: n.title, ...(n.artists[0] ? { artist_name: n.artists[0] } : {}) }))]),
       ...named.names.slice(0, 2).map((n) => quiet(unisonByName(n))),
-    ]);
-    let copies = [exact, ...rest].flat().filter((c): c is Copy => !!c);
+    ];
+    const got: (Copy | Copy[] | null | undefined)[] = asked.map(() => undefined);
+    await new Promise<void>((done) => {
+      let left = asked.length, waiting = false;
+      asked.forEach((p, i) => void p.then((r) => {
+        got[i] = r;
+        if (!--left) done();
+        else if (!waiting && [r].flat().some((c) => c && fits(c))) { waiting = true; setTimeout(done, PATIENCE); }
+      }));
+    });
+    const late = got.filter((r) => r === undefined).length;
+    let copies = got.flat().filter((c): c is Copy => !!c);
     if (!copies.some((c) => c.exactVideo || sameSong(c, named.names))) {
       // Singers under other spellings, soundtracks filed under the film: by the title alone, then by all of it.
       const more = await Promise.all([...named.names.slice(0, 2).map((n) => quiet(lrclib({ track_name: n.title }))), quiet(lrclib({ q: `${named.names[0]?.title ?? ''} ${named.names[0]?.artists[0] ?? ''}`.trim() }))]);
       copies = copies.concat(more.flat().filter((c): c is Copy => !!c));
     }
-    if (missed) memory.delete(info.id);
-    return { copies, missed };
+    // Somebody did not answer: what there is will do for now, and is not kept.
+    if (missed + late) memory.delete(info.id);
+    return { copies, missed: missed + late };
   })();
   memory.set(info.id, job);
   if (memory.size > 40) memory.delete(memory.keys().next().value!);
@@ -202,7 +216,7 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
   }
   const lines = finish(got.lines, info.seconds);
   if (lines.length < 4) return { none: 'too few lines' };
-  return { found: await dress({ title: named.names.find((n) => titleAcross(n.title, got.copy.title) > 0.7)?.title ?? got.copy.title, artist: got.copy.artist, lines, fit: got.fit, credit: got.copy.credit }, null) };
+  return { found: await dress({ title: named.names.find((n) => titleAcross(n.title, got.copy.title) > 0.7)?.title ?? got.copy.title, artist: got.copy.artist, lines, fit: got.fit, credit: got.copy.credit }, null), ...(missed ? { unsure: true } : {}) };
 }
 
 /** Adds how each line is read. */

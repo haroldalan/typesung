@@ -35,29 +35,31 @@ void main(){
  o = vec4(mix(m, texture(prev,uv).r, carry)); }`;
 
 /** One word. Position in stage pixels, y down. */
-export const WORD_VS = `in vec2 a; out vec2 q; out vec2 screen; uniform vec4 rect; uniform vec2 stage; uniform vec3 turn; uniform vec2 pivot; uniform vec2 shift;
-void main(){ q = a; vec2 p = rect.xy + a*rect.zw; p = pivot + (p-pivot)*turn.x + shift; 
+export const WORD_VS = `in vec2 a; out vec2 q; out vec2 screen; uniform vec4 rect; uniform vec2 stage; uniform vec3 turn; uniform vec2 pivot; uniform vec2 shift; uniform vec2 grow;
+void main(){ q = a*(1.+2.*grow)-grow; vec2 p = rect.xy + q*rect.zw; p = pivot + (p-pivot)*turn.x + shift; 
  float c=cos(turn.y), s=sin(turn.y); vec2 r=p-pivot-shift; p = pivot+shift+vec2(c*r.x-s*r.y, s*r.x+c*r.y);
  screen = p/stage; gl_Position = vec4(screen.x*2.-1., 1.-screen.y*2., 0., 1.); }`;
 export const WORD_FS = `in vec2 q; in vec2 screen; out vec4 o; 
 uniform sampler2D atlas; uniform sampler2D world; uniform vec4 at; uniform vec2 atlasPx; uniform vec4 inkBox;
-uniform vec3 sung; uniform vec3 unsung; uniform float unsungAlpha; uniform float glass; uniform float fill; uniform float soft; uniform float alpha; uniform float blur; uniform float rise; uniform float heat; uniform float line; uniform float sheen; uniform float halo;
+uniform vec3 sung; uniform vec3 unsung; uniform float unsungAlpha; uniform float glass; uniform float fill; uniform float soft; uniform float alpha; uniform float blur; uniform float rise; uniform float heat; uniform float line; uniform float sheen; uniform float halo; uniform vec3 smear;
 ${NOISE}
-float cov(vec2 p, float lod){ vec2 u = at.xy + p*at.zw; return textureLod(atlas, u, lod).r; }
+float cov(vec2 p, float lod){ if(p.x<0.||p.y<0.||p.x>1.||p.y>1.) return 0.; vec2 u = at.xy + p*at.zw; return textureLod(atlas, u, lod).r; }
 void main(){
  vec2 p = q; 
- // Rising out of its own baseline.
+ // Rising out of its own baseline, or coming down from above its cap line; and leaving the same ways.
  float inkTop = inkBox.y, inkH = inkBox.w;
  p.y -= rise*inkH*1.08;
- float clip = rise>.001 ? smoothstep(inkTop+inkH*1.09, inkTop+inkH*1.06, q.y) : 1.;
- if(p.y<0.||p.y>1.) discard;
+ float clip = rise>.001 ? smoothstep(inkTop+inkH*1.09, inkTop+inkH*1.06, q.y) : rise<-.001 ? smoothstep(inkTop-inkH*.09, inkTop-inkH*.06, q.y) : 1.;
  float lod = max(0., log2(max(blur,1.)));
  float c;
- if(blur>1.){ vec2 r = blur/(at.zw*atlasPx); c=0.; float n = hash(gl_FragCoord.xy)*6.283;
+ if(smear.z>0.){ // moving: where it has been while the shutter was open. smear: shift, and size then against size now.
+  float n = hash(gl_FragCoord.xy); c = 0.; vec2 m = inkBox.xy+inkBox.zw*.5; vec2 was = m+(p-m)*smear.z+smear.xy;
+  for(int i=0;i<12;i++) c += cov(mix(p, was, (float(i)+n)/12.), max(0.,lod)); c /= 12.; }
+ else if(blur>1.){ vec2 r = blur/(at.zw*atlasPx); c=0.; float n = hash(gl_FragCoord.xy)*6.283;
   for(int i=0;i<8;i++){ float t=float(i)*.785+n; c+=cov(p+vec2(cos(t),sin(t))*r*(.35+.65*fract(float(i)*.618)), max(0.,lod-1.)); } c/=8.; }
  else c = cov(p, 0.);
  c *= clip; float around = 0.;
- if(halo>0.){ vec2 h = inkBox.w*.16/vec2(at.z*atlasPx.x/(at.w*atlasPx.y),1.); for(int i=0;i<8;i++){ float t=float(i)*.785; around += cov(p+vec2(cos(t),sin(t))*h*.7, 3.); } around = smoothstep(0.,.55,around/8.)*halo*alpha*mix(.6,1.,unsungAlpha); }
+ if(halo>0.){ vec2 h = inkBox.w*.16/vec2(at.z*atlasPx.x/(at.w*atlasPx.y),1.); for(int i=0;i<8;i++){ float t=float(i)*.785; around += cov(p+vec2(cos(t),sin(t))*h*.7, 3.); } around = smoothstep(0.,.55,around/8.)*halo*alpha*mix(.6,1.,unsungAlpha)*mix(clip, 1., smoothstep(.2,0.,abs(rise))); }
  if(c<.002&&around<.002) discard;
  float x = (p.x-inkBox.x)/inkBox.z;
  float s = fill>=1. ? 1. : fill<=0. ? 0. : smoothstep(fill+soft, fill-soft, x);
@@ -100,7 +102,7 @@ vec3 flow(vec2 u){
 void main(){
  vec2 u = crop.xy+uv*crop.zw;
  vec3 v = texture(vid,u).rgb;
- v = mix(v, v*v*(3.-2.*v), .22);
+ v = mix(v, v*v*(3.-2.*v), .22*field);
  vec3 plain = v;
  if(field>0.) { vec3 f = flow(uv); v = mix(v, f, field); }
  v *= expose;
@@ -131,18 +133,18 @@ void main(){
  o = vec4(c,1.); }`;
 
 /** The lens and the film: glow, halation, falloff, grain. */
-export const FINISH = `in vec2 uv; out vec4 o; uniform sampler2D scene; uniform sampler2D bloom; uniform float time; uniform vec2 res; uniform float pulse; uniform float grain; uniform float bars; uniform float fade; uniform sampler2D raw; uniform vec4 crop;
+export const FINISH = `in vec2 uv; out vec4 o; uniform sampler2D scene; uniform sampler2D bloom; uniform float time; uniform vec2 res; uniform float pulse; uniform float grain; uniform float bars; uniform float fade; uniform sampler2D raw; uniform vec4 crop; uniform float own; // own: how much of the picture is ours; a film is left as it was graded
 ${NOISE}
 void main(){
  vec2 d = uv-.5; float r2 = dot(d,d);
- float ca = (.0009+.0016*pulse)*r2*4.;
+ float ca = (.0009+.0016*pulse)*r2*4.*own;
  vec3 c = vec3(texture(scene,uv+d*ca).r, texture(scene,uv).g, texture(scene,uv-d*ca).b);
  vec3 b = texture(bloom,uv).rgb; vec3 hot = max(b-.42,0.);
- c += hot*vec3(.34,.20,.15);                    // light bleeding through film: warm at the edges
+ c += hot*vec3(.34,.20,.15)*mix(.25,1.,own);                    // light bleeding through film: warm at the edges
  c = c/(1.+max(c-1.,0.));                         // highlights roll off, they don't clip
- c *= 1.-r2*.55;
+ c *= 1.-r2*.55*own;
  float l = luma(c); float n = hash(floor(gl_FragCoord.xy/1.4)+fract(time*vec2(7.13,3.71))*511.)-.5;
- c += n*grain*mix(.09,.03,smoothstep(0.,.9,l));
+ c += n*grain*mix(.09,.03,smoothstep(0.,.9,l))*mix(.22,1.,own);
  if(bars>0.){ float k=step(bars,uv.y)*step(uv.y,1.-bars); c*=k; }
  if(fade<1.) c = mix(texture(raw, crop.xy+uv*crop.zw).rgb, c, fade);
  c += (hash(gl_FragCoord.xy+3.)-.5)/255.;
