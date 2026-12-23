@@ -76,7 +76,7 @@ export function choreograph(song: Song, shots: Shot[], look: Look, calm = false)
   L.forEach((l, i) => {
     const k = key(l);
     if (!large[i] || given.has(k)) return;
-    const said = sense(l.text), means = said ? (soft ? QUIETLY : SAYS)[said] : {};
+    const said = sense(l.said ?? l.text), means = said ? (soft ? QUIETLY : SAYS)[said] : {};
     const rnd = seeded(song.id + k + 'move');
     let enter = means.enter;
     if (!enter) {

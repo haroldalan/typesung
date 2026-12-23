@@ -37,6 +37,37 @@ function byText(lines: Timed[], caps: Caption[]): (number | null)[] | null {
   return count >= Math.max(4, n * 0.3) ? got : null;
 }
 
+interface Letter { a: string; t: number; line: number }
+/** Every letter with the moment it is sung, near enough: spread over its line, or over each word where words have times. */
+function letters(lines: Timed[], words?: (i: number) => { start: number; text: string }[] | undefined): Letter[] {
+  return lines.flatMap((l, line) => {
+    const next = lines[line + 1]?.start ?? Infinity, known = words?.(line);
+    const spread = (text: string, from: number, until: number): Letter[] => { const f = [...flat(text)]; const to = Math.min(until, from + f.length * (/[\u3040-\u9fff\uac00-\ud7af]/.test(text) ? 0.32 : 0.115) + 0.9); return f.map((a, k) => ({ a, t: from + ((to - from) * k) / f.length, line })); };
+    if (!known?.length) return spread(l.text, l.start, Math.max(next, l.start + 0.3));
+    return known.flatMap((w, i) => spread(w.text, w.start, Math.max(known[i + 1]?.start ?? next, w.start + 0.1)));
+  });
+}
+/**
+ * Captions a machine misheard, where no line reads right but scraps of many do: every scrap found in both
+ * says a shift, and by chance they say all sorts. The one that scraps from all over the song agree on is it.
+ */
+export function byScraps(lines: Timed[], caps: Caption[]): number | null {
+  const size = /[\u3040-\u9fff\uac00-\ud7af]/.test(lines.map((l) => l.text).join('')) ? 2 : 4;
+  const index = (ls: Letter[]) => { const m = new Map<string, Letter[]>(); for (let i = 0; i + size <= ls.length; i++) { if (ls[i + size - 1].t - ls[i].t > 3) continue; const k = ls.slice(i, i + size).map((x) => x.a).join(''); const at = m.get(k); if (at) at.push(ls[i]); else m.set(k, [ls[i]]); } return m; };
+  const ours = index(letters(lines)), theirs = index(letters(caps, (i) => caps[i].words));
+  const votes: { d: number; w: number; l: Letter; c: Letter }[] = [];
+  // A scrap that comes round often says little.
+  for (const [k, ls] of ours) { const cs = theirs.get(k); if (cs && ls.length * cs.length <= 400) for (const l of ls) for (const c of cs) votes.push({ d: c.t - l.t, w: 1 / Math.sqrt(ls.length * cs.length), l, c }); }
+  const LOW = -60, STEP = 0.1, score = new Float32Array(2101);
+  for (const v of votes) for (let i = Math.max(0, Math.ceil((v.d - 1 - LOW) / STEP)); i < score.length && LOW + i * STEP < v.d + 1; i++) score[i] += v.w * (1 - Math.abs(v.d - (LOW + i * STEP)));
+  let top = 0; score.forEach((s, i) => { if (s > score[top]) top = i; });
+  let next = 0; score.forEach((s, i) => { if (Math.abs(i - top) * STEP > 3) next = Math.max(next, s); });
+  const at = LOW + top * STEP, near = votes.filter((v) => Math.abs(v.d - at) < 1.5);
+  const heard = near.map((v) => v.c.t);
+  if (score[top] < 5 || score[top] < next * 3 || new Set(near.map((v) => v.l.line)).size < Math.max(5, lines.length * 0.12) || Math.max(...heard) - Math.min(...heard) < 30) return null;
+  return median(near.map((v) => v.d));
+}
+
 /** The one shift that lands most lines on a caption's start, whatever language the captions are in. */
 function byRhythm(lines: Timed[], caps: Caption[]): number | null {
   if (lines.length < 8 || caps.length < 8) return null;
@@ -55,9 +86,11 @@ export const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b
 export function fitToCaptions(lines: Timed[], captions: Caption[], wordsOnly = false): number[] | null {
   const caps = sungCaptions(captions);
   const read = byText(lines, caps);
-  if (!read && wordsOnly) return null;
-  if (!read) { const d = byRhythm(lines, caps); return d === null ? null : lines.map(() => d); }
-  return settle(read);
+  const settled = read && settle(read);
+  if (settled || wordsOnly) return settled;
+  // Lines that read right but disagree on the shift: captions that break in the middle of lines. Their scraps still tell.
+  const d = byScraps(lines, caps) ?? (read ? null : byRhythm(lines, caps));
+  return d === null ? null : lines.map(() => d);
 }
 
 /** The offset most of these share, and how many do. */

@@ -25,7 +25,8 @@ button{all:unset;cursor:pointer;box-sizing:border-box}button:focus-visible{outli
 .st{display:flex;align-items:center;gap:4px}.st button{width:26px;height:26px;border-radius:50%;text-align:center;line-height:26px;background:rgba(255,255,255,.12);font-size:15px}.st span{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
 .c{padding:8px 16px 10px;color:rgba(255,255,255,.66);font-size:12px;font-weight:400}.c a{color:rgba(255,255,255,.9)}
 .t{text-decoration:underline;text-underline-offset:2px;color:rgba(255,255,255,.9)}.t:hover{color:#fff}.c .t+.t{margin-left:14px}.c div+div{margin-top:5px}
-.off .d{display:none}`;
+.off .d{display:none}
+.a{padding:12px 0 14px}.h{padding:2px 16px 0;font-size:15px}.a .c{font-size:13px;color:rgba(255,255,255,.8)}.bs{display:flex;gap:8px;padding:6px 16px 0}.b{padding:8px 16px;border-radius:18px;background:rgba(255,255,255,.14)}.b.y{background:#fff;color:#141416}`;
 
 export class Controls {
   private button: HTMLButtonElement | null = null;
@@ -46,6 +47,9 @@ export class Controls {
     b.addEventListener('click', (e) => { e.stopPropagation(); this.host ? this.close() : this.open(player); });
     bar.prepend(b);
   }
+  /** The first song: what is sent to find its lyrics, and whether that is all right. */
+  ask(player: HTMLElement) { if (!this.host) this.open(player); }
+  get isOpen() { return !!this.host; }
   unmount() { this.close(); this.button?.remove(); this.button = null; }
   close() { this.host?.remove(); this.host = null; }
   refresh() {
@@ -67,6 +71,17 @@ export class Controls {
     const focus = (root.activeElement as HTMLElement | null)?.dataset.k;
     const el = (tag: string, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); e.append(...kids); return e; };
     const sw = (k: string, on: boolean, label: string, f: () => void) => { const b = el('button', { class: 'sw', role: 'switch', 'aria-checked': String(on), 'aria-label': label, 'data-k': k }); b.onclick = f; return el('div', { class: 'r' }, label, b); };
+    if (!s.agreed) {
+      const yes = el('button', { class: 'b y', 'data-k': 'yes' }, 'Turn on'), no = el('button', { class: 'b', 'data-k': 'no' }, 'Not now');
+      yes.onclick = () => { this.close(); this.act.set({ on: true, agreed: true }); };
+      no.onclick = () => { this.close(); this.act.set({ on: false }); };
+      root.replaceChildren(el('style', {}, CSS), el('div', { class: 'p a', role: 'dialog', 'aria-label': 'Lyric video' },
+        el('div', { class: 'h' }, 'Turn songs into lyric videos?'),
+        el('div', { class: 'c' }, el('div', {}, `To find the words, ${chrome.runtime.getManifest().short_name} sends the video\u2019s ID and the song\u2019s title and artist to YouTube Music and Unison, and the title and artist to LRCLIB if neither has it.`), el('div', {}, 'The picture and sound stay on your computer.')),
+        el('div', { class: 'bs' }, yes, no)));
+      if (focus) root.querySelector<HTMLElement>(`[data-k="${focus}"]`)?.focus();
+      return;
+    }
     const looks = el('div', { class: 'seg d', role: 'radiogroup', 'aria-label': 'Look' });
     for (const [k, name] of [['auto', 'Auto'], ['bold', 'Poster'], ['cinema', 'Film']] as const) { const b = el('button', { role: 'radio', 'aria-checked': String(s.look === k), 'data-k': k }, name); b.onclick = () => this.act.set({ look: k }); looks.append(b); }
     const less = el('button', { 'aria-label': 'Lyrics earlier', 'data-k': 'less' }, '\u2212'), more = el('button', { 'aria-label': 'Lyrics later', 'data-k': 'more' }, '+');
@@ -74,7 +89,12 @@ export class Controls {
     const read = !!found?.lines.some((l) => l.romanized);
     const panel = el('div', { class: `p${s.on ? '' : ' off'}`, role: 'dialog', 'aria-label': 'Lyric video' }, sw('on', s.on, 'Lyric video', () => this.act.set({ on: !s.on })));
     if (found) panel.append(looks);
-    if (read) { const r = sw('read', s.readings, 'Romanized line', () => this.act.set({ readings: !s.readings })); r.classList.add('d'); panel.append(r); }
+    if (read) {
+      const main = el('div', { class: 'seg d', role: 'radiogroup', 'aria-label': 'Main line' });
+      for (const [k, name] of [['original', 'Original'], ['romanized', 'Romanized']] as const) { const b = el('button', { role: 'radio', 'aria-checked': String(s.main === k), 'data-k': k }, name); b.onclick = () => this.act.set({ main: k }); main.append(b); }
+      const r = sw('read', s.readings, s.main === 'original' ? 'Romanized beneath' : 'Original beneath', () => this.act.set({ readings: !s.readings })); r.classList.add('d');
+      panel.append(main, r);
+    }
     if (found) panel.append(el('div', { class: 'r d' }, 'Timing', el('div', { class: 'st' }, less, el('span', {}, `${nudge > 0 ? '+' : ''}${nudge.toFixed(1)} s`), more)));
     const text = (k: string, label: string, f: () => void) => { const b = el('button', { class: 't', 'data-k': k }, label); b.onclick = f; return b; };
     const foot = el('div', { class: 'c d', role: 'status' }), c = found?.credit;

@@ -10,7 +10,8 @@
     "build:devkit": "wxt build --mode devkit",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "live": "node tools/live/driver.mjs"
+    "live": "node tools/live/driver.mjs",
+    "try": "wxt build --mode devkit && node tools/live/try.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/anek-devanagari": "^5.3.1",

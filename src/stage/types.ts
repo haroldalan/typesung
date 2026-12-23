@@ -10,6 +10,8 @@ export interface Line {
   words: Word[] | null;
   /** How it is read, for scripts the listener may not read. */
   romanized?: string | null;
+  /** As cast for the stage (mainline.ts): what stands small beneath, the words that time it, and the words as sung when others are shown. */
+  under?: string; underWords?: Word[] | null; said?: string;
   /** How many times the song sings this line: hooks and choruses repeat. */
   repeats: number;
 }

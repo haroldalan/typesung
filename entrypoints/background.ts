@@ -1,13 +1,20 @@
+import { DIARY } from '../src/shared/diary';
+import { markTab, startToolbar } from '../src/background/toolbar';
 import { answer, type Kept, type Question, type Store } from '../src/background/answers';
 
-const KEEP = 'v1:';
+/** Goes up when songs are matched better: what was kept before, "none" above all, is asked again. */
+const KEEP = 'v4:';
 const store: Store = {
   async get(id) { return (await chrome.storage.local.get(KEEP + id))[KEEP + id] as Kept | undefined; },
   async set(id, k) { await tidy(); await chrome.storage.local.set({ [KEEP + id]: k }); },
   async drop(id) { await chrome.storage.local.remove(KEEP + id); },
 };
 export default defineBackground(() => {
-  chrome.runtime.onMessage.addListener((m, _s, reply) => {
+  startToolbar();
+  chrome.runtime.onMessage.addListener((m, sender, reply) => {
+    if (m?.type === 'here') { markTab(sender); return; }
+    // Test build: into Chrome's own log, where tools/live/try.mjs reads it.
+    if (DIARY && m?.type === 'note') { console.log(`diary ${JSON.stringify(m)}`); return; }
     if (m?.type !== 'find') return;
     answer(m as Question, store).then(reply, (e) => reply({ none: `failed: ${e?.message ?? e}`, unsure: true }));
     return true;

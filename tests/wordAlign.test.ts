@@ -1,0 +1,60 @@
+// Word timing from one copy laid onto another (from Singable, with its tests). Lines here are made up.
+import { describe, expect, it } from 'vitest';
+import { alignWords, type TimedLine } from '../src/shared/wordAlign';
+import type { TimedWord } from '../src/shared/types';
+
+/** A word-timed copy: each line's words 400 ms apart, from the line's start. */
+function copy(lines: [number, string][]): { lines: TimedLine[]; words: TimedWord[][] } {
+  return {
+    lines: lines.map(([startMs, text]) => ({ startMs, text })),
+    words: lines.map(([startMs, text]) => text.split(' ').map((w, i) => ({ startMs: startMs + i * 400, endMs: startMs + i * 400 + 350, text: w }))),
+  };
+}
+const shown = (lines: [number, string][]): TimedLine[] => lines.map(([startMs, text]) => ({ startMs, text }));
+const joined = (w: TimedWord[] | null) => w?.map((x) => x.text).join('');
+
+describe('word timing laid onto the lines shown', () => {
+  it('follows the words across different line breaks, and keeps the shown text whole', () => {
+    const src = copy([[1000, 'paper moon'], [1800, 'rise'], [4000, 'over the'], [4800, 'lantern sea'], [8000, 'hold the light'], [12000, 'all night long']]);
+    const a = alignWords(shown([[1000, 'Paper moon, rise'], [4000, 'Over the lantern sea'], [8000, 'Hold the light'], [12000, 'All night long']]), src);
+    expect(a.words.map(joined)).toEqual(['Paper moon, rise', 'Over the lantern sea', 'Hold the light', 'All night long']);
+    expect(a.words[0]!.map((w) => [w.startMs, w.endMs])).toEqual([[1000, 1350], [1400, 1750], [1800, 2150]]);
+    expect(a.words[1]![2].startMs).toBe(4800);
+  });
+
+  it("puts a copy timed a little ahead back on the shown lines' clock", () => {
+    const lines: [number, string][] = [[1000, 'paper moon rise'], [4000, 'over the lantern sea'], [8000, 'hold the light'], [12000, 'all night long']];
+    const a = alignWords(shown(lines), copy(lines.map(([t, s]) => [t + 300, s])));
+    expect(a.offsetMs).toBe(300);
+    expect(a.words.map((w) => w![0].startMs)).toEqual([1000, 4000, 8000, 12000]);
+  });
+
+  it('leaves untimed a line the copy writes differently', () => {
+    const a = alignWords(
+      shown([[1000, 'paper moon rise'], [4000, 'la la la la'], [8000, 'hold the light'], [12000, 'all night long']]),
+      copy([[1000, 'paper moon rise'], [4000, 'na na na na'], [8000, 'hold the light'], [12000, 'all night long']]),
+    );
+    expect(a.words.map(Boolean)).toEqual([true, false, true, true]);
+  });
+
+  it('gives a missing word a time between its neighbours, never going back', () => {
+    const a = alignWords(
+      shown([[1000, 'paper silver moon rise'], [4000, 'over the lantern sea'], [8000, 'hold the light']]),
+      copy([[1000, 'paper moon rise'], [4000, 'over the lantern sea'], [8000, 'hold the light']]),
+    );
+    const w = a.words[0]!;
+    expect(joined(w)).toBe('paper silver moon rise');
+    const silver = w.find((x) => x.text.startsWith('silver'))!;
+    expect(silver.startMs).toBe(1350);
+    expect(silver.endMs).toBe(1400);
+    for (let i = 1; i < w.length; i++) expect(w[i].startMs).toBeGreaterThanOrEqual(w[i - 1].endMs);
+  });
+
+  it("takes nothing from another song's copy", () => {
+    const a = alignWords(
+      shown([[1000, 'paper moon rise'], [4000, 'over the lantern sea'], [8000, 'hold the light'], [12000, 'all night long']]),
+      copy([[1000, 'tin roof rattle'], [4000, 'under a copper sky'], [8000, 'sing it out'], [12000, 'oh oh oh']]),
+    );
+    expect(a.words.every((w) => w == null)).toBe(true);
+  });
+});

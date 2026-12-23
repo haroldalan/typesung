@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" class="opening">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Typesung</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <img src="/icon/48.png" width="24" height="24" alt="" />
+      <h1></h1>
+      <input type="checkbox" role="switch" id="on" aria-label="Lyric videos" />
+    </header>
+    <section id="now" aria-live="polite">
+      <p id="head"></p>
+      <p id="more"></p>
+      <button id="act" type="button" hidden></button>
+    </section>
+    <section id="set">
+      <h2 id="look-label">Look</h2>
+      <div class="seg" role="radiogroup" aria-labelledby="look-label">
+        <label><input type="radio" name="look" value="auto" /><span>Auto</span></label>
+        <label><input type="radio" name="look" value="bold" /><span>Poster</span></label>
+        <label><input type="radio" name="look" value="cinema" /><span>Film</span></label>
+      </div>
+      <h2 id="main-label">Main line</h2>
+      <div class="seg" role="radiogroup" aria-labelledby="main-label">
+        <label><input type="radio" name="main" value="original" /><span>Original</span></label>
+        <label><input type="radio" name="main" value="romanized" /><span>Romanized</span></label>
+      </div>
+      <label class="row"><span id="second"></span><input type="checkbox" role="switch" id="readings" aria-labelledby="second" /></label>
+      <p class="hint">For songs in Korean, Japanese, Hindi, Tamil and other scripts.</p>
+    </section>
+    <footer><a href="https://github.com/haroldalan" target="_blank" rel="noopener noreferrer">Made by Harold Alan</a><span id="version"></span></footer>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -95,3 +95,8 @@ describe('pose', () => {
     for (const hold of ['still', 'push', 'part', 'track'] as Hold[]) for (const l of [0, 0.5, 1]) { const h = held({ ...move('rise', 'fade'), hold }, l, 1, 0.2); expect(h.z).toBeLessThan(1.06); expect(Math.abs(h.x) + Math.abs(h.y)).toBeLessThan(0.025); }
   });
 });
+
+it('never leaves an opening bracket on its own', async () => {
+  const { wordsOf } = await import('../src/stage/typeset');
+  for (const t of ['「さよなら」だけだった', '月が「きれい」だった', '『紙の月』を見た']) { const w = wordsOf(t); expect(w.join('')).toBe(t); for (const x of w) { expect(x).toMatch(/\p{L}/u); expect(x).not.toMatch(/[\p{Ps}\p{Pi}]$/u); } }
+});

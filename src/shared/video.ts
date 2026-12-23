@@ -11,7 +11,7 @@ export interface VideoInfo {
   ownerKnown?: boolean;
   captions: CaptionTrack[];
 }
-export interface Caption { start: number; end: number; text: string }
+export interface Caption { start: number; end: number; text: string; /** When each word is said, where the captions know. */ words?: { start: number; text: string }[] }
 
 export interface Credit { name: string; url: string; by?: string; byUrl?: string }
 export interface Found {

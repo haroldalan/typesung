@@ -8,6 +8,7 @@ import { VOICES, type VoiceName } from './fonts';
 import { forgetInk, paragraph, setFont, wordsOf, type Block, type Piece } from './typeset';
 import { column, direct, seeded, setLine, strip, units, type Kind, type Shot } from './director';
 import { CALM, choreograph, held, LEAVE, pose, type Move, type Part } from './choreo';
+import { cast, paced, type Main } from './mainline';
 import type { Line, Look, Song } from './types';
 
 interface Quad { piece: Piece; ax: number; ay: number; aw: number; ah: number; small: boolean; start: number; end: number; timed: boolean; inAt: number }
@@ -37,22 +38,16 @@ const RING = 5;
 /** Seconds the shutter is open: film's half turn at 24 frames. */
 const SHUTTER = 1 / 48;
 
-/** The reading of a line, without the words that were in our letters already. */
-function reading(line: Line): string {
-  const flat = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const plain = line.text.split(/\s+/).filter((w) => flat(w) && !/[^\u0000-\u024f\u2000-\u206f]/.test(w)).map(flat);
-  const words = (line.romanized ?? '').split(/\s+/).filter((w) => { const at = plain.indexOf(flat(w)); if (at < 0) return !!flat(w); plain.splice(at, 1); return false; });
-  return words.join(' ').replace(/^[,.\s]+|[,\s]+$/g, '');
-}
-
-export interface StageOptions { host: HTMLElement; video: HTMLVideoElement; song: Song; look: Look; matteUrl: string | null; facesUrl?: string | null; before?: Node | null; onDead?: (why: string) => void }
+export interface StageOptions { host: HTMLElement; video: HTMLVideoElement; song: Song; look: Look; main?: Main; second?: boolean; matteUrl: string | null; facesUrl?: string | null; before?: Node | null; onDead?: (why: string) => void }
 
 export class Stage {
   readonly canvas = document.createElement('canvas');
   /** Seconds added to the lyrics' times (the listener's own nudge). */
   offset = 0;
-  /** Show how lines are read. */
-  readings = true;
+  /** Which writing of a line is large, and whether the other stands beneath. */
+  main: Main; second: boolean;
+  /** The song's lines, cast that way. */
+  private lines: Line[] = [];
   stats = { fps: 0, frame: 0, matte: 0, faces: 0, face: 0, depth: 0, scenes: '', tier: 0, res: '' };
   private g: GL;
   private ears: Ears;
@@ -87,6 +82,7 @@ export class Stage {
   private cutFrame = 0; private seenCut = 0;
 
   constructor(private o: StageOptions) {
+    this.main = o.main ?? 'original'; this.second = o.second ?? true;
     this.g = new GL(this.canvas);
     const g = this.g;
     g.program('down', FULL, DOWN); g.program('up', FULL, UP); g.program('matte', FULL, MATTE);
@@ -111,11 +107,15 @@ export class Stage {
 
   get song() { return this.o.song; }
   get look() { return this.o.look; }
-  private direct() { this.plan = direct(this.o.song, this.o.look); this.moves = choreograph(this.o.song, this.plan, this.o.look, this.calm); }
+  private direct() {
+    this.lines = this.o.song.lines.map((l) => cast(l, this.main, this.second));
+    const song = { ...this.o.song, lines: this.lines };
+    this.plan = direct(song, this.o.look); this.moves = choreograph(song, this.plan, this.o.look, this.calm);
+  }
   setLook(look: Look) { this.o.look = look; this.direct(); this.dropScenes(); }
   setSong(song: Song) { this.o.song = song; this.direct(); this.dropScenes(); }
   setPicture(p: Song['picture']) { this.o.song.picture = p; this.direct(); for (const [k, s] of this.scenes) if (!s.placed) { this.g.gl.deleteTexture(s.atlas); this.scenes.delete(k); } }
-  setReadings(on: boolean) { this.readings = on; this.dropScenes(); }
+  setMain(main: Main, second: boolean) { if (main === this.main && second === this.second) return; this.main = main; this.second = second; this.direct(); this.dropScenes(); }
 
   /** Fades back to YouTube's own picture, then goes. */
   leave(ms = 350): Promise<void> {
@@ -123,7 +123,8 @@ export class Stage {
     this.leaving = performance.now();
     return new Promise((r) => setTimeout(() => { this.destroy(); r(); }, ms));
   }
-  private die(why: string) { this.destroy(); this.o.onDead?.(why); }
+  /** Taken down on purpose, the context is lost too, a moment later: that is no failure. */
+  private die(why: string) { if (this.dead) return; this.destroy(); this.o.onDead?.(why); }
   destroy() {
     if (this.dead) return;
     this.dead = true;
@@ -241,7 +242,7 @@ export class Stage {
 
   // ---- the words ------------------------------------------------------------------------
   private window(i: number): { in: number; out: number } {
-    const L = this.o.song.lines, l = L[i], next = L[i + 1];
+    const L = this.lines, l = L[i], next = L[i + 1];
     const lead = l.words ? 0.3 : 0.1;
     const hold = l.end + (l.words ? 0.7 : 0.5);
     // Gone before the next one comes: it comes to the same place.
@@ -250,7 +251,7 @@ export class Stage {
   }
 
   private want(t: number): { key: string; i: number; in: number; out: number }[] {
-    const L = this.o.song.lines;
+    const L = this.lines;
     const out: { key: string; i: number; in: number; out: number }[] = [];
     const first = L[0]?.start ?? 1e9;
     if (first > 4.2) out.push({ key: 'title', i: -1, in: 0.9, out: Math.min(first - 0.7, 5.6) });
@@ -262,14 +263,14 @@ export class Stage {
   private build(key: string, i: number, tin: number, tout: number): Scene {
     const { W, H } = this, song = this.o.song, look = this.o.look;
     const title = i < 0;
-    const line: Line = title ? { start: tin, end: tout, text: song.title, words: null, repeats: 1 } : song.lines[i];
+    const line: Line = title ? { start: tin, end: tout, text: song.title, words: null, repeats: 1 } : this.lines[i];
     const shot: Shot = title ? { kind: 'title', behind: true } : this.plan[i];
     const move: Move = !title ? this.moves[i] : this.calm ? CALM : { enter: look === 'cinema' ? 'focus' : 'rise', hold: 'push', exit: look === 'cinema' ? 'recede' : 'through', drive: 0.2 };
     const rnd = seeded(song.id + key + look);
     const beside = title && song.picture === 'still';
-    const latin = !/[^\u0000-\u024f\u2000-\u206f\s]/.test(line.text);
-    // Beneath: the artist on the title card, the reading of a line in another script.
-    const under = title ? song.artist : !latin ? (this.readings ? reading(line) : '') : '';
+    // Beneath: the artist on the title card, the other writing of a line in another script.
+    const under = title ? song.artist : line.under ?? '';
+    const latin = title ? !/[^\u0000-\u024f\u2000-\u206f\s]/.test(line.text) : !under;
     const left = shot.kind === 'lockup' || beside || shot.kind === 'verse';
     const sets = [setLine(line.text, shot, look, beside ? W * 0.5 : W, beside ? H * 0.8 : H, rnd, song.picture !== 'film')];
     if (song.picture === 'film' && (shot.kind === 'lockup' || shot.kind === 'hero' || shot.kind === 'verse')) { const c = column(line.text, shot.kind, look, W, H); if (c) sets.push(c); }
@@ -306,7 +307,7 @@ export class Stage {
     const settings: Setting[] = laid.map(({ set, note, items, spots }) => {
       const n = set.words.length;
       const times = this.times(line, set.words);
-      const noteTimes = note && !title ? (latin ? times : times && this.spread(times, wordsOf(under))) : null;
+      const noteTimes = note && !title ? paced(line.underWords, wordsOf(under)) : null;
       // Without times of their own the words follow one another at about the pace of singing.
       const step = shot.kind === 'title' ? 0.075 : Math.min(0.15, (0.4 * (line.end - line.start)) / Math.max(1, n));
       const quads: Quad[] = items.map(({ p, small }, k) => {
@@ -334,14 +335,6 @@ export class Stage {
     if (!marks.length || Math.abs(total - marks.length) > Math.max(2, total * 0.15)) return null;
     let k = 0;
     return words.map((w) => { const len = [...flat(w)].length; const a = marks[Math.min(k, marks.length - 1)]; const b = marks[Math.min(Math.max(k, k + len - 1), marks.length - 1)]; k += len; return { start: a.s, end: Math.max(b.e, a.s + 0.08) }; });
-  }
-
-  /** The reading's words over the same stretch of time: word for word where they pair up, by length where they don't. */
-  private spread(times: { start: number; end: number }[], words: string[]): { start: number; end: number }[] {
-    if (words.length === times.length) return times;
-    const from = times[0].start, to = times[times.length - 1].end, all = words.reduce((a, w) => a + w.length, 0) || 1;
-    let at = 0;
-    return words.map((w) => { const start = from + ((to - from) * at) / all; at += w.length; return { start, end: from + ((to - from) * at) / all }; });
   }
 
   /** Stage box to picture box, both 0..1, y down. */
@@ -596,7 +589,7 @@ this.stats.scenes = live.map((s) => `${s.key}:${s.kind}:${s.foot ? 'foot' : s.bl
   private gain = 1;
   /** The cover stands on the stage while nobody sings: at the start, and in the breaks. */
   private coverCard(t: number, dt: number): { box: [number, number, number, number]; crop: [number, number, number, number]; on: number } {
-    const L = this.o.song.lines;
+    const L = this.lines;
     let show = this.o.song.picture === 'still';
     if (show) {
       const i = L.findIndex((l) => l.start > t);
@@ -615,6 +608,6 @@ this.stats.scenes = live.map((s) => `${s.key}:${s.kind}:${s.foot ? 'foot' : s.bl
   get quiet() { return this.eyes.quiet; }
   get moving() { return this.eyes.moving; }
   /** For the test bench. */
-  peek() { return { ...this.stats, t: this.now(), people: this.eyes.people, sure: this.eyes.sure, hue: this.eyes.hue.map((x) => +x.toFixed(2)), quiet: +this.eyes.quiet.toFixed(1), moving: +this.eyes.moving.toFixed(1), pulse: this.ears.pulse, level: this.ears.level, plan: this.plan.map((p) => p.kind).join(','), units: this.o.song.lines.slice(0, 3).map((l) => units(l.text)) }; }
+  peek() { return { ...this.stats, t: this.now(), people: this.eyes.people, sure: this.eyes.sure, hue: this.eyes.hue.map((x) => +x.toFixed(2)), quiet: +this.eyes.quiet.toFixed(1), moving: +this.eyes.moving.toFixed(1), pulse: this.ears.pulse, level: this.ears.level, plan: this.plan.map((p) => p.kind).join(','), units: this.lines.slice(0, 3).map((l) => units(l.text)) }; }
 }
 export type { VoiceName };

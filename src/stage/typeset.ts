@@ -182,7 +182,9 @@ export function wordsOf(text: string): string[] {
       let cur = '';
       for (const s of new Intl.Segmenter(lang, { granularity: 'word' }).segment(chunk)) {
         // Particles and marks stay with the word before them.
-        const joins = !s.isWordLike || (/^[\u3040-\u309f]{1,2}$/.test(s.segment) && cur);
+        // An opening bracket goes with the word after it.
+        const opens = /^[\p{Ps}\p{Pi}]/u.test(s.segment), bare = !/[\p{L}\p{N}]/u.test(cur);
+        const joins = bare || (!opens && (!s.isWordLike || /^[\u3040-\u309f]{1,2}$/.test(s.segment)));
         if (cur && !joins) { out.push(cur); cur = ''; }
         cur += s.segment;
       }

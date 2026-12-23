@@ -13,6 +13,8 @@ export interface Question {
   /** Ask the sites once more, whatever they said a moment ago. */
   fresh?: boolean;
   refused?: Marks[];
+  /** The listener says it is a song, whatever it looks like. */
+  sure?: boolean;
 }
 export interface Kept { at: number; answer: Answer }
 export interface Store { get(id: string): Promise<Kept | undefined>; set(id: string, k: Kept): Promise<void>; drop(id: string): Promise<void> }
@@ -25,7 +27,7 @@ export async function answer(q: Question, store: Store, look: typeof find = find
   if (kept && 'found' in kept.answer) { const { lines } = kept.answer.found; if (q.refused?.some((m) => sameWords(m, lines))) kept = undefined; }
   // Found: kept for a month. Not found: asked again after a day.
   if (!q.check && !q.again && !q.fresh && kept && now - kept.at < ('found' in kept.answer ? 30 : 1) * DAY) return { ...kept.answer, kept: true };
-  const got = await look(q.info, q.captions ?? null, { refused: q.refused, fresh: q.fresh }).catch((e): Answer => ({ none: `failed: ${e?.message ?? e}`, unsure: true }));
+  const got = await look(q.info, q.captions ?? null, { refused: q.refused, fresh: q.fresh, sure: q.sure }).catch((e): Answer => ({ none: `failed: ${e?.message ?? e}`, unsure: true }));
   if ('needsCaptions' in got) return got;
   if ('unsure' in got) {
     // The sites can't be reached: lyrics from before, past their month, are better than none. Never ones just refused.

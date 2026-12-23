@@ -10,17 +10,14 @@ import { Stage } from '../stage/stage';
 import { loadFonts } from '../stage/fonts';
 import { units } from '../stage/director';
 import type { Look, Song } from '../stage/types';
+import { DIARY, note } from '../shared/diary';
 import { Controls } from './controls';
-import { DEFAULTS, load, nudgeOf, refusedOf, save, saveNudge, saveRefused, type Settings } from './settings';
+import { DEFAULTS, load, nudgeOf, refusedOf, save, saveNudge, saveRefused, saveSure, sureOf, type Settings } from './settings';
+import type { FromPopup, Status } from '../shared/status';
 
+/** What would lie over the words goes while they are up. YouTube's layout is the listener's: nothing here moves or sizes anything. */
 const PAGE_CSS = `
-html.lv-on #full-bleed-container.ytd-watch-flexy{height:100vh!important;max-height:none!important;min-height:0!important}
-html.lv-on #page-manager.ytd-app{margin-top:0!important}
-html.lv-on ytd-watch-flexy[fullscreen] #full-bleed-container{height:100vh!important}
-html.lv-on.lv-top #masthead-container.ytd-app{opacity:0;transition:opacity .25s}
-html.lv-on.lv-top #masthead-container.ytd-app:hover,html.lv-on.lv-top #masthead-container.ytd-app:focus-within,html.lv-on.lv-top.lv-peek #masthead-container.ytd-app{opacity:1}
-html.lv-live .ytp-caption-window-container,html.lv-live .ytp-iv-video-content,html.lv-live .ytp-ce-element,html.lv-live .ytp-cards-teaser,html.lv-live .iv-branding,html.lv-live .ytp-paid-content-overlay:empty{display:none!important}
-html.lv-on:not([dark]) #full-bleed-container.ytd-watch-flexy{background:#000}`;
+html.lv-live .ytp-caption-window-container,html.lv-live .ytp-iv-video-content,html.lv-live .ytp-ce-element,html.lv-live .ytp-cards-teaser,html.lv-live .iv-branding,html.lv-live .ytp-paid-content-overlay:empty{display:none!important}`;
 
 /** A site that didn't answer is asked again this many seconds later, and then only when the listener says so. */
 const AGAIN = [6, 20, 60];
@@ -35,14 +32,6 @@ function ask<T>(what: 'info' | 'captions', data?: unknown): Promise<T | null> {
     addEventListener('message', on);
     postMessage({ tag: TAG, dir: 'ask', id, what, data }, location.origin);
   });
-}
-
-/** YouTube's own wide-player button. It also keeps the choice in a cookie: that choice stays the listener's own. */
-function sizeButton() {
-  const before = /(?:^|;\s*)wide=([^;]*)/.exec(document.cookie)?.[1] ?? null;
-  document.querySelector<HTMLElement>('.ytp-size-button')?.click();
-  const back = () => { document.cookie = before === null ? 'wide=; domain=.youtube.com; path=/; max-age=0' : `wide=${before}; domain=.youtube.com; path=/; max-age=31536000`; };
-  back(); setTimeout(back, 600);
 }
 
 /** Slow and spare songs are filmed; busy ones are postered. */
@@ -63,11 +52,11 @@ export class Session {
   private unsure = false;
   private searching = false;
   private refused: Marks[] = [];
+  /** The listener said this one is a song. */
+  private sure = false;
   private nudge = 0;
   private stage: Stage | null = null;
   private run = 0;
-  private widened = false;
-  private widenedAt = 0;
   private player: HTMLElement | null = null;
   private watchAd: MutationObserver | null = null;
   private controls = new Controls({ set: (p) => this.set(p), nudge: (d) => this.setNudge(d), refuse: () => void this.refuse(), undo: () => void this.undo(), search: () => void this.search(++this.run, { fresh: true }) },
@@ -82,9 +71,15 @@ export class Session {
     // The next video of a playlist, or a premiere starting: the player says so with new media.
     document.addEventListener('loadedmetadata', () => void this.arrive(), true);
     chrome.storage.onChanged.addListener((c, area) => { if (area === 'sync' && c.settings) { this.settings = { ...DEFAULTS, ...(c.settings.newValue as object) }; this.switched(); } });
-    addEventListener('scroll', () => this.edge(), { passive: true });
-    addEventListener('mousemove', (e) => document.documentElement.classList.toggle('lv-peek', e.clientY < 72), { passive: true });
+    chrome.runtime.onMessage.addListener((m: FromPopup, _s, reply) => {
+      if (m?.type === 'status') reply(this.status());
+      else if (m?.type === 'sure') void this.itIsASong();
+      else if (m?.type === 'again' && this.info && !this.searching) void this.search(++this.run, { fresh: true });
+    });
+    // The toolbar button opens the popup on this tab (src/background/toolbar.ts).
+    void chrome.runtime.sendMessage({ type: 'here' }).catch(() => {});
     setInterval(() => this.lookAtPicture(), 700);
+    if (DIARY) this.keepDiary();
     if (import.meta.env.MODE === 'devkit') setInterval(() => { const shift = Number(document.documentElement.dataset.lvShift ?? 0); if (this.stage && shift) this.stage.offset = -shift; document.documentElement.dataset.lvPeek = JSON.stringify(this.peek()); }, 200);
     void this.arrive();
   }
@@ -94,7 +89,7 @@ export class Session {
   private async arrive() {
     if (location.pathname !== '/watch') { if (this.info) { this.run++; this.clear(); } return; }
     const id = new URLSearchParams(location.search).get('v');
-    if (!id || (this.info?.id === id && (this.found || this.why || this.searching || !this.settings.on))) { this.apply(); return; }
+    if (!id || (this.info?.id === id && (this.found || this.why || this.searching || !this.settings.on || !this.settings.agreed))) { this.apply(); return; }
     const run = ++this.run;
     this.clear();
     let info: VideoInfo | null = null, met = 0;
@@ -104,9 +99,9 @@ export class Session {
       await new Promise((r) => setTimeout(r, 250));
     }
     if (!info || run !== this.run) return;
-    const [nudge, refused] = await Promise.all([nudgeOf(id), refusedOf(id)]);
+    const [nudge, refused, sure] = await Promise.all([nudgeOf(id), refusedOf(id), sureOf(id)]);
     if (run !== this.run) return;
-    this.info = info; this.nudge = nudge; this.refused = refused;
+    this.info = info; this.nudge = nudge; this.refused = refused; this.sure = sure;
     this.player = document.getElementById('movie_player');
     // Switched off, nobody is asked about anything: only the button is there, to switch it on again.
     this.button();
@@ -114,13 +109,28 @@ export class Session {
   }
 
   /** On songs only; every other video keeps the bar YouTube gave it. */
-  private button() { if (this.player && this.info && mayBeSong(this.info, readTitle(this.info.title, this.info.author))) this.controls.mount(this.player); }
+  private asksHere() { return !!this.info && (this.sure || mayBeSong(this.info, readTitle(this.info.title, this.info.author))); }
+  private button() { if (this.player && this.asksHere()) this.controls.mount(this.player); }
+
+  private offered = false;
+  /** Asks once per video whether songs may be looked up; steps aside for an ad and comes back after it. */
+  private offer() {
+    if (!this.settings.on || this.settings.agreed || !this.player || !this.asksHere()) return;
+    if (this.ad()) { if (this.offered && this.controls.isOpen) { this.controls.close(); this.offered = false; } }
+    else if (!this.offered) { this.offered = true; this.controls.ask(this.player); }
+  }
 
   private async search(run: number, how: { again?: boolean; fresh?: boolean } = {}, tries = 0): Promise<void> {
     const info = this.info;
     if (!info) return;
+    // Every request starts here, and none before the listener has said yes to what is sent.
+    if (!this.settings.agreed) {
+      this.watchAd?.disconnect(); this.watchAd = new MutationObserver(() => this.offer());
+      if (this.player) this.watchAd.observe(this.player, { attributes: true, attributeFilter: ['class'] });
+      this.offer(); return;
+    }
     this.searching = true; this.controls.refresh();
-    const q: Question = { info, refused: this.refused, ...how };
+    const q: Question = { info, refused: this.refused, sure: this.sure, ...how };
     let answer: Answer & { kept?: boolean };
     try {
       answer = await lookUp(q);
@@ -131,6 +141,7 @@ export class Session {
         if (run !== this.run) return;
         const own = pick ? await ask<Caption[]>('captions', { lang: pick.track.lang, auto: pick.track.auto }) : null;
         if (run !== this.run) return;
+        note('captions', { track: pick?.track ?? null, sung: pick?.sung, own: own?.map((c) => [c.start, c.text, c.words?.map((w) => [w.start, w.text])]) ?? null });
         // The sites were asked a moment ago: not again for this.
         answer = await lookUp({ ...q, fresh: false, again: how.again || how.fresh, captions: { own: own ?? [], auto: pick?.track.auto ?? true, sung: pick?.sung ?? false, lang: pick?.track.lang ?? '' } });
       }
@@ -139,6 +150,7 @@ export class Session {
     this.searching = false;
     this.unsure = 'unsure' in answer && !!answer.unsure;
     if ('found' in answer) { this.found = answer.found; this.why = null; } else { this.found = null; this.why = 'none' in answer ? answer.none : 'no lyrics found'; }
+    note('answer', { video: info.id, title: info.title, by: info.author, found: this.found && { title: this.found.title, artist: this.found.artist, fit: this.found.fit, from: this.found.credit?.name ?? 'captions', lines: this.found.lines.length }, why: this.why, unsure: this.unsure, kept: !!answer.kept, tries });
     if (this.found && this.player) {
       this.watchAd?.disconnect();
       this.watchAd = new MutationObserver(() => this.apply());
@@ -153,10 +165,22 @@ export class Session {
   /** Not this song's words: they go at once, and never come back for this video; other words that fit may. */
   private async refuse() {
     if (!this.info || !this.found) return;
+    note('refused', { video: this.info.id });
     this.refused = [...this.refused, marksOf(this.found.lines)];
     await this.searchAnew();
   }
   private async undo() { if (this.info && this.refused.length) { this.refused = this.refused.slice(0, -1); await this.searchAnew(); } }
+  /** For the popup. */
+  private status(): Status {
+    const f = this.found;
+    return { video: location.pathname === '/watch', known: !!this.info, song: this.asksHere(), searching: this.searching, found: f && { title: f.title, artist: f.artist, from: f.credit?.name ?? null }, none: !!this.why, unsure: this.unsure, refused: !!this.refused.length };
+  }
+  private async itIsASong() {
+    if (!this.info || this.sure) return;
+    this.sure = true; void saveSure(this.info.id);
+    this.why = null; this.button();
+    if (this.settings.on) await this.search(++this.run, { again: true }); else this.apply();
+  }
   private async searchAnew() {
     const run = ++this.run;
     this.found = null; this.why = null; this.searching = true; this.lower(); this.controls.refresh();
@@ -172,7 +196,7 @@ export class Session {
     if (run !== this.run) return;
     const own = await ask<Caption[]>('captions', { lang: pick.track.lang, auto: pick.track.auto });
     if (!own?.length || run !== this.run) return;
-    const answer = await lookUp({ check: true, info, refused: this.refused, captions: { own, auto: pick.track.auto, sung: true, lang: pick.track.lang } });
+    const answer = await lookUp({ check: true, info, refused: this.refused, sure: this.sure, captions: { own, auto: pick.track.auto, sung: true, lang: pick.track.lang } });
     if (run !== this.run || !('found' in answer) || answer.found.fit !== 'captions') return;
     this.found = answer.found;
     if (this.stage) this.stage.setSong({ ...this.stage.song, lines: answer.found.lines });
@@ -185,7 +209,6 @@ export class Session {
   private apply() {
     const small = !!this.player?.classList.contains('ytp-player-minimized') || !!document.querySelector('ytd-app[miniplayer-is-active]');
     const want = !!this.found && this.settings.on && location.pathname === '/watch' && !small;
-    if (want) this.widen(); else this.narrow();
     // Ads play as YouTube shows them, untouched.
     if (want && !this.ad()) void this.raise(); else this.lower();
     this.controls.refresh();
@@ -196,7 +219,7 @@ export class Session {
     const video = this.player?.querySelector('video');
     if (!video || !this.found || !this.info || this.raising) return;
     const look = this.look();
-    if (this.stage) { if (this.stage.look !== look) this.stage.setLook(look); if (this.stage.readings !== this.settings.readings) this.stage.setReadings(this.settings.readings); this.stage.offset = this.nudge; return; }
+    if (this.stage) { if (this.stage.look !== look) this.stage.setLook(look); this.stage.setMain(this.settings.main, this.settings.readings); this.stage.offset = this.nudge; return; }
     this.raising = true;
     const run = this.run, found = this.found;
     const named = readTitle(this.info.title, this.info.author);
@@ -205,40 +228,15 @@ export class Session {
       await loadFonts(`${song.title} ${song.artist} ${song.lines.map((l) => l.text + (l.romanized ?? '')).join(' ')}`, (f) => chrome.runtime.getURL(`/fonts/${f}` as any));
       if (run !== this.run || this.stage || !this.settings.on || this.ad()) return;
       this.guessedStill = false;
-      this.stage = new Stage({ host: this.player!, video, song, look, matteUrl: chrome.runtime.getURL('/matte.html'), facesUrl: chrome.runtime.getURL('/faces.html' as any), before: this.player!.querySelector('.html5-video-container')?.nextSibling, onDead: () => { this.stage = null; document.documentElement.classList.remove('lv-live'); } });
+      const stage: Stage = this.stage = new Stage({ host: this.player!, video, song, look, main: this.settings.main, second: this.settings.readings, matteUrl: chrome.runtime.getURL('/matte.html'), facesUrl: chrome.runtime.getURL('/faces.html' as any), before: this.player!.querySelector('.html5-video-container')?.nextSibling, onDead: () => { note('the stage died'); if (this.stage !== stage) return; this.stage = null; document.documentElement.classList.remove('lv-live'); } });
       this.stage.offset = this.nudge;
-      if (!this.settings.readings) this.stage.setReadings(false);
       document.documentElement.classList.add('lv-live');
-    } catch (e) { console.warn('[lyric video] the stage could not start:', e); this.stage = null; this.narrow(); } finally { this.raising = false; }
+    } catch (e) { console.warn('[lyric video] the stage could not start:', e); note('the stage could not start', { error: String((e as Error)?.stack ?? e) }); this.stage = null; } finally { this.raising = false; }
   }
   private lower() { document.documentElement.classList.remove('lv-live'); const s = this.stage; this.stage = null; void s?.leave(); }
 
-  /** Fills the window: YouTube's own cinema mode, made as tall as the window. The page stays below. */
-  private widen() {
-    const root = document.documentElement, flexy = document.querySelector('ytd-watch-flexy');
-    if (!flexy || root.classList.contains('lv-on')) return;
-    root.classList.add('lv-on');
-    this.widenedAt = performance.now();
-    if (!flexy.hasAttribute('theater') && !flexy.hasAttribute('fullscreen')) { this.widened = true; sizeButton(); }
-    if (scrollY < 200) scrollTo(0, 0);
-    this.edge();
-    setTimeout(() => dispatchEvent(new Event('resize')), 60);
-  }
-  private narrow() {
-    const root = document.documentElement;
-    if (!root.classList.contains('lv-on')) return;
-    root.classList.remove('lv-on');
-    if (this.widened && document.querySelector('ytd-watch-flexy[theater]')) sizeButton();
-    this.widened = false;
-    setTimeout(() => dispatchEvent(new Event('resize')), 60);
-  }
-  private edge() { document.documentElement.classList.toggle('lv-top', scrollY < innerHeight * 0.5); }
-
   /** A "video" that never moves is a cover: it gets a scene of its own. */
   private lookAtPicture() {
-    // YouTube lays its page out again while it starts, and may undo the wide player. After that the choice is the listener's.
-    const flexy = document.querySelector('ytd-watch-flexy');
-    if (document.documentElement.classList.contains('lv-on') && performance.now() - this.widenedAt < 7000 && flexy && !flexy.hasAttribute('theater') && !flexy.hasAttribute('fullscreen')) { this.widened = true; sizeButton(); setTimeout(() => dispatchEvent(new Event('resize')), 60); }
     const s = this.stage;
     if (!s || this.player?.querySelector('video')?.paused) return;
     if (s.song.picture === 'film' && s.quiet >= 3) { this.guessedStill = true; s.setPicture('still'); }
@@ -251,7 +249,20 @@ export class Session {
   private switched() { this.apply(); if (this.settings.on && this.info && !this.found && (!this.why || this.unsure) && !this.searching) void this.search(++this.run); }
   private setNudge(d: number) { if (!this.info) return; this.nudge = Math.round((this.nudge + d) * 10) / 10; void saveNudge(this.info.id, this.nudge); if (this.stage) this.stage.offset = this.nudge; this.controls.refresh(); }
   private leavePage() { this.controls.close(); }
-  private clear() { this.watchAd?.disconnect(); this.lower(); this.found = null; this.why = null; this.info = null; this.unsure = false; this.searching = false; this.refused = []; this.controls.unmount(); if (location.pathname !== '/watch') this.narrow(); }
+  private clear() { this.watchAd?.disconnect(); this.offered = false; this.lower(); this.found = null; this.why = null; this.info = null; this.unsure = false; this.searching = false; this.refused = []; this.sure = false; this.controls.unmount(); }
+  /** Test build: the state of things whenever it changes, and how smoothly it runs. */
+  private keepDiary() {
+    addEventListener('error', (e) => { if (/extension/.test(e.filename + (e.error?.stack ?? ''))) note('error', { error: String(e.error?.stack ?? e.message) }); });
+    addEventListener('unhandledrejection', (e) => { if (/extension/.test(String(e.reason?.stack))) note('error', { error: String(e.reason.stack) }); });
+    let last = '', frames = 0, since = performance.now();
+    const tick = () => { frames++; requestAnimationFrame(tick); }; tick();
+    setInterval(() => {
+      const box = (q: string) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r ? [r.left, r.top + scrollY, r.width, r.height].map(Math.round) : null; };
+      const v = this.player?.querySelector('video'), state = { page: location.pathname + location.search, on: this.settings.on, look: this.settings.look, main: this.settings.main, readings: this.settings.readings, nudge: this.nudge, searching: this.searching, found: !!this.found, stage: !!this.stage, ad: this.ad(), paused: v?.paused ?? null, wide: !!document.querySelector('ytd-watch-flexy[theater]'), window: [innerWidth, innerHeight], player: box('#movie_player'), wideArea: box('#full-bleed-container') };
+      const now = JSON.stringify(state); if (now !== last) { last = now; note('state', state); }
+    }, 500);
+    setInterval(() => { const fps = Math.round(frames * 1000 / (performance.now() - since)); frames = 0; since = performance.now(); if (this.stage && !document.hidden) { const v = this.player?.querySelector('video'); note('playing', { sec: v && Math.round(v.currentTime * 10) / 10, fps, line: this.stage.peek() }); } }, 5000);
+  }
   /** For the test bench. */
   peek() { return this.stage ? { ...this.stage.peek(), fit: this.found?.fit, look: this.stage.look, pic: this.stage.song.picture, lines: this.found?.lines.length } : { why: this.why, found: !!this.found, ad: this.ad() }; }
 }

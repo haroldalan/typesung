@@ -25,6 +25,10 @@ export default defineContentScript({
       };
     }
 
+    // Which captions the player has fetched so far: with captions already on, it has them and will not ask again.
+    const fetched: string[] = [];
+    try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.name.includes('/api/timedtext')) { fetched.push(e.name); if (fetched.length > 20) fetched.shift(); } }).observe({ type: 'resource', buffered: true }); } catch { /* asked for below */ }
+
     /** The player loads its own captions; we read its answer, then put its captions back as they were. */
     async function captions(want: { lang: string; auto: boolean }): Promise<Caption[] | null> {
       const p = player();
@@ -32,17 +36,24 @@ export default defineContentScript({
       const before = (() => { try { return p.getOption('captions', 'track'); } catch { return null; } })();
       const wasOn = document.querySelector('.ytp-subtitles-button')?.getAttribute('aria-pressed') === 'true';
       const open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;
-      let done!: (v: Caption[] | null) => void;
-      const got = new Promise<Caption[] | null>((r) => (done = r));
-      const read = (text: string) => {
+      const parse = (text: string): Caption[] | null => {
         try {
           const j = JSON.parse(text);
-          done((j.events ?? []).filter((e: any) => e.segs && !e.aAppend).map((e: any) => ({ start: e.tStartMs / 1000, end: (e.tStartMs + (e.dDurationMs ?? 0)) / 1000, text: e.segs.map((s: any) => s.utf8 ?? '').join('') })));
-        } catch { done(null); }
+          return ((j.events ?? []).filter((e: any) => e.segs && !e.aAppend).map((e: any) => ({ start: e.tStartMs / 1000, end: (e.tStartMs + (e.dDurationMs ?? 0)) / 1000, text: e.segs.map((s: any) => s.utf8 ?? '').join(''), ...(e.segs.some((s: any) => s.tOffsetMs) ? { words: e.segs.map((s: any) => ({ start: (e.tStartMs + (s.tOffsetMs ?? 0)) / 1000, text: s.utf8 ?? '' })) } : {}) })));
+        } catch { return null; }
       };
+      let done!: (v: Caption[] | null) => void;
+      const got = new Promise<Caption[] | null>((r) => (done = r));
+      const id = info()?.id;
       const wanted = (u: string) => u.includes('/api/timedtext') && new RegExp(`[?&]lang=${want.lang}(?:&|$)`).test(u) && /[?&]kind=asr/.test(u) === want.auto && !/[?&]tlang=/.test(u);
+      const had = fetched.findLast((u) => wanted(u) && !!id && new URL(u, location.href).searchParams.get('v') === id);
+      if (had) {
+        const text = await fetch(had).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+        const caps = text ? parse(text) : null;
+        if (caps?.length) return caps;
+      }
       XMLHttpRequest.prototype.open = function (this: any, _m: string, u: any) { this.__lv = String(u); return open.apply(this, arguments as any); } as any;
-      XMLHttpRequest.prototype.send = function (this: any) { if (wanted(this.__lv ?? '')) this.addEventListener('load', () => read(this.responseText)); return send.apply(this, arguments as any); } as any;
+      XMLHttpRequest.prototype.send = function (this: any) { if (wanted(this.__lv ?? '')) this.addEventListener('load', () => done(parse(this.responseText))); return send.apply(this, arguments as any); } as any;
       try {
         p.loadModule('captions');
         await new Promise((r) => setTimeout(r, 400));

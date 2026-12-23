@@ -1,0 +1,48 @@
+# Privacy policy: Typesung
+
+**Last updated:** December 23, 2026
+
+Typesung is a browser extension that sets a song's lyrics into its music video on YouTube. This page says what it reads, what it keeps, and what it sends where.
+
+There is no account, no analytics, no advertising, and nothing is sent to the developer.
+
+## What it reads
+
+On YouTube's video pages: the video's id, title, channel, length, category and captions, and the picture and sound while it plays. The picture is used to find people and faces, so words can stand behind them and stay off faces. The sound is used to follow the beat. Both happen on your computer. No picture and no sound leaves it, and neither is kept.
+
+Finding faces means finding where a face is. Nobody is recognised.
+
+## What it sends, and to whom
+
+To find lyrics, it asks YouTube Music and Unison, and LRCLIB when neither has the song. The first time you play a song it tells you this and asks. Until you press "Turn on", nothing is sent. After that it does this only for videos that look like songs, or that you say are songs, and only while it is switched on. Switched off with its button in the player, it looks up nothing.
+
+| Service | What is sent |
+|:---|:---|
+| **YouTube Music** (`music.youtube.com`) | The video's id, the song's title and artist as read from the video's title, and then YouTube Music's own id for the song it found. The lyrics are asked for as YouTube Music's Android app, the only one it gives timed lyrics to |
+| **Unison** (`unison.betterlyrics.org`) | The video's id, and the song's title and artist as read from the video's title |
+| **LRCLIB** (`lrclib.net`) | The song's title and artist as read from the video's title, and the name and version of this extension |
+
+A title can be read in more than one way, so each may be asked a few times about one song. No cookies are sent, so YouTube is not told it is you. Like any web request, each one shows your IP address to the service that receives it. Their own policies apply to what they receive.
+
+## What it keeps
+
+| Data | Where | How long |
+|:---|:---|:---|
+| Your settings: whether you said yes, on or off, look, main line and the line beneath it | Your browser's sync storage, which your browser may copy to your other devices | Until you remove the extension |
+| Lyrics found, by video id | This device | A month; a video with no lyrics, a day. About 300 songs at most, the oldest leaving first. Older ones may be shown if the databases can't be reached |
+| The timing you set for a video, lyrics you said were not the song's, and videos you said are songs | This device | Until you undo them or remove the extension |
+
+Removing the extension removes what is on the device.
+
+## Permissions
+
+| Permission | Why |
+|:---|:---|
+| `storage` | To keep what is listed above |
+| Access to `www.youtube.com` | To read the video's details and draw the words over it |
+| Access to `music.youtube.com` | To ask YouTube Music for lyrics |
+| `declarativeNetRequestWithHostAccess` | To set the headers of those requests: the Android app's name goes on, and cookies and the extension's own address come off. Only on the extension's own requests to YouTube Music, never on your tabs or any other site |
+
+## Changes and contact
+
+If what is read, kept or sent changes, this page changes first. Questions: open an issue on the project's GitHub page.

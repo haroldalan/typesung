@@ -1,14 +1,16 @@
-// Finds a song's lyrics, timed to the video playing.
+// Finds a song's lyrics, timed to the video playing: YouTube Music's, then Unison's, then LRCLIB's.
 import type { Line, Word } from '../stage/types';
 import type { Answer, Caption, Credit, Found, VideoInfo } from '../shared/video';
 import type { TrackMeta } from '../shared/types';
 import { mayBeSong, readTitle, type Name, type Named } from '../shared/names';
 import { sameWords, type Marks } from '../shared/refused';
 import { fitToCaptions, median, sungCaptions } from '../shared/fit';
-import { songScript } from '../shared/scripts';
+import { alignWords } from '../shared/wordAlign';
+import { expectedScript, songScript } from '../shared/scripts';
 import { artistAcross, titleAcross } from './lyrics/match';
 import { parseLrc } from './lyrics/lrc';
 import { isLink, linesOf } from './lyrics/unison';
+import { ytm } from './lyrics/ytm';
 import { romanizeLinesDetailed } from './text/romanize';
 import { japaneseAnalyzer } from './text/japanese';
 
@@ -43,8 +45,10 @@ const unisonByVideo = async (id: string) => { const r = await get(`${UNISON}/lyr
 const unisonByName = async (n: Name) => { const r = await get(`${UNISON}/lyrics?${new URLSearchParams({ song: n.title, artist: n.artists[0] ?? '' })}`); return r?.success ? fromUnison(r.data, false) : null; };
 
 const LRCLIB = 'https://lrclib.net';
+/** LRCLIB asks programs to say which they are: name and version. */
+const client = () => { const m = typeof chrome !== 'undefined' ? chrome.runtime?.getManifest?.() : undefined; return m ? `${m.short_name} v${m.version}` : 'lyric video tests'; };
 async function lrclib(q: Record<string, string>): Promise<Copy[]> {
-  const r = await get(`${LRCLIB}/api/search?${new URLSearchParams(q)}`, { 'Lrclib-Client': 'youtube-lyric-video' });
+  const r = await get(`${LRCLIB}/api/search?${new URLSearchParams(q)}`, { 'Lrclib-Client': client() });
   return (Array.isArray(r) ? r : []).filter((x) => x.syncedLyrics).map((x) => ({ title: x.trackName ?? '', artist: x.artistName ?? '', seconds: x.duration ?? null, exactVideo: false, score: 0, credit: { name: 'LRCLIB', url: LRCLIB }, lines: parseLrc(x.syncedLyrics).map((l) => ({ start: l.startMs / 1000, text: l.text, words: null })) }));
 }
 
@@ -89,9 +93,18 @@ function agreed(copies: Copy[]): Copy {
   return best;
 }
 
+/** Who sings it, for the title card. Some copies have half a web page there: symbols, the title over again, the year. */
+export function singer(artist: string, title: string): string {
+  if (!/[\u00b7\u2022|"]|,\s*,/.test(artist)) return artist;
+  const parts = [...new Set(artist.split(/[\u00b7\u2022|,;]/).map((p) => p.trim()).filter((p) => /\p{L}/u.test(p)))];
+  const names = parts.filter((p) => !p.toLowerCase().includes(title.toLowerCase()) && !/["()]/.test(p));
+  return (names.length ? names : parts).slice(0, 4).join(', ') || artist;
+}
+
 const wordy = (c: Copy) => c.lines.filter((l) => l.text).length >= 4;
 
-export function choose(copies: Copy[], info: VideoInfo, named: Named, captions: Caption[] | null): { copy: Copy; lines: Copy['lines']; fit: Found['fit'] } | 'captions' | null {
+interface Fitted { copy: Copy; lines: Copy['lines']; fit: Found['fit'] }
+export function choose(copies: Copy[], info: VideoInfo, named: Named, captions: Caption[] | null): Fitted | 'captions' | null {
   const same = copies.filter(wordy).map((c) => ({ ...c, score: c.exactVideo ? 2 : sameSong(c, named.names) })).filter((c) => c.score > 0);
   if (!same.length) return null;
   const exact = same.find((c) => c.exactVideo);
@@ -118,17 +131,18 @@ export function choose(copies: Copy[], info: VideoInfo, named: Named, captions: 
   return best ? { copy: best.copy, lines: best.lines, fit: 'captions' } : null;
 }
 
-/** Another copy knows when each word is sung: its words, moved onto this copy's clock. */
-function withWords(got: { copy: Copy; lines: Copy['lines']; fit: Found['fit'] }, copies: Copy[], named: Named): typeof got {
+/** Another copy knows when each word is sung: its times, laid on these lines. The words shown stay the ones they were. */
+export function withWords(got: Fitted, copies: Copy[], named: Named): Fitted {
   if (got.lines.some((l) => l.words)) return got;
-  const base = got.lines.filter((l) => l.text);
-  const script = songScript(base.map((l) => l.text));
+  const base = got.lines.filter((l) => l.text), ms = (s: number) => Math.round(s * 1000);
   for (const c of copies) {
-    if (!c.lines.some((l) => l.words) || !sameSong(c, named.names)) continue;
-    const sung = c.lines.filter((l) => l.text);
-    if (songScript(sung.map((l) => l.text)) !== script || Math.abs(sung.length - base.length) > base.length * 0.35) continue;
-    const shift = fitToCaptions(sung, base.map((l) => ({ start: l.start, end: l.start, text: l.text })), true);
-    if (shift) return { copy: c, fit: got.fit, lines: moved(sung, shift) };
+    if (!c.lines.some((l) => l.words) || !(c.exactVideo || sameSong(c, named.names))) continue;
+    const sung = c.lines.filter((l) => l.text), shift = fitToCaptions(sung, base.map((l) => ({ start: l.start, end: l.start, text: l.text })), true);
+    const near = shift ? moved(sung, shift) : sung;
+    const { words } = alignWords(base.map((l) => ({ startMs: ms(l.start), text: l.text })), { lines: near.map((l) => ({ startMs: ms(l.start), text: l.text })), words: near.map((l) => (l.words ?? []).map((w) => ({ startMs: ms(w.start), endMs: ms(w.end), text: w.text }))) });
+    if (!words.some(Boolean)) continue;
+    const timed = new Map(base.map((l, i) => [l, words[i]]));
+    return { ...got, lines: got.lines.map((l) => { const w = timed.get(l); return w?.length ? { ...l, end: w[w.length - 1].endMs / 1000, words: w.map((x) => ({ text: x.text, start: x.startMs / 1000, end: x.endMs / 1000 })) } : l; }) };
   }
   return got;
 }
@@ -144,56 +158,88 @@ export function captionsAsLyrics(captions: Caption[], info: VideoInfo): Copy['li
   return caps.map((c) => ({ start: c.start, end: c.end, text: c.text.replace(/\s*\n\s*/g, ' '), words: null }));
 }
 
-interface Gathered { copies: Copy[]; missed: number }
-/** Once one site has a copy that fits, the others get this much longer, ms: a site that hangs must not keep the song waiting. */
+interface Gathered { ytm: Copy[]; unison: Copy[]; /** Names the song goes by, its label's first. */ names: Name[]; missed: number }
+/** Once YouTube Music has the song, Unison gets this much longer, ms: it may know when each word is sung. */
 export const PATIENCE = 1200;
-const memory = new Map<string, Promise<Gathered>>();
-async function gather(info: VideoInfo, named: Named, fresh = false): Promise<Gathered> {
-  if (fresh) memory.delete(info.id);
-  const kept = memory.get(info.id);
+/** While neither has it, or only Unison: the one still to answer gets this much longer. A site that hangs must not keep the song waiting. */
+export const LONGER = 3500;
+const LIMIT = 9_000;
+const memory = new Map<string, Promise<any>>();
+function once<T extends { missed: number }>(key: string, fresh: boolean, job: () => Promise<T>): Promise<T> {
+  if (fresh) memory.delete(key);
+  const kept = memory.get(key);
   if (kept) return kept;
-  const job = (async () => {
-    let missed = 0;
-    const quiet = <T>(p: Promise<T>) => p.catch(() => { missed++; return null; });
-    const fits = (c: Copy) => wordy(c) && (c.exactVideo || (!named.altered && c.seconds !== null && Math.abs(c.seconds - info.seconds) <= 1.6 && sameSong(c, named.names) > 0));
-    const asked = [
-      quiet(unisonByVideo(info.id)),
-      ...named.names.slice(0, 4).flatMap((n) => [quiet(lrclib({ track_name: n.title, ...(n.artists[0] ? { artist_name: n.artists[0] } : {}) }))]),
-      ...named.names.slice(0, 2).map((n) => quiet(unisonByName(n))),
-    ];
-    const got: (Copy | Copy[] | null | undefined)[] = asked.map(() => undefined);
-    await new Promise<void>((done) => {
-      let left = asked.length, waiting = false;
-      asked.forEach((p, i) => void p.then((r) => {
-        got[i] = r;
-        if (!--left) done();
-        else if (!waiting && [r].flat().some((c) => c && fits(c))) { waiting = true; setTimeout(done, PATIENCE); }
-      }));
-    });
-    const late = got.filter((r) => r === undefined).length;
-    let copies = got.flat().filter((c): c is Copy => !!c);
-    if (!copies.some((c) => c.exactVideo || sameSong(c, named.names))) {
-      // Singers under other spellings, soundtracks filed under the film: by the title alone, then by all of it.
-      const more = await Promise.all([...named.names.slice(0, 2).map((n) => quiet(lrclib({ track_name: n.title }))), quiet(lrclib({ q: `${named.names[0]?.title ?? ''} ${named.names[0]?.artists[0] ?? ''}`.trim() }))]);
-      copies = copies.concat(more.flat().filter((c): c is Copy => !!c));
-    }
-    // Somebody did not answer: what there is will do for now, and is not kept.
-    if (missed + late) memory.delete(info.id);
-    return { copies, missed: missed + late };
-  })();
-  memory.set(info.id, job);
-  if (memory.size > 40) memory.delete(memory.keys().next().value!);
-  return job;
+  // Somebody did not answer: what there is will do for now, and is not kept.
+  const p = job().then((g) => { if (g.missed) memory.delete(key); return g; });
+  memory.set(key, p);
+  if (memory.size > 80) memory.delete(memory.keys().next().value!);
+  return p;
 }
 
-export async function find(info: VideoInfo, captions: { own: Caption[] | null; auto: boolean; sung: boolean; lang: string } | null, how: { refused?: Marks[]; fresh?: boolean } = {}): Promise<Answer> {
-  const named = readTitle(info.title, info.author);
-  if (!mayBeSong(info, named)) return { none: 'not a song' };
-  const gathered = await gather(info, named, how.fresh), missed = gathered.missed;
+/** YouTube Music and Unison, asked at once. */
+const gather = (info: VideoInfo, named: Named, fresh = false) => once(info.id, fresh, async (): Promise<Gathered> => {
+  let missed = 0;
+  const quiet = <T>(p: Promise<T>) => p.catch(() => { missed++; return null; });
+  const music = quiet(ytm(info.id, info.seconds, named.names, sameSong));
+  const asked = [quiet(unisonByVideo(info.id)), ...named.names.slice(0, 2).map((n) => quiet(unisonByName(n)))];
+  let m: Awaited<typeof music> | undefined;
+  const got: (Copy | null | undefined)[] = asked.map(() => undefined);
+  await new Promise<void>((done) => {
+    let left = asked.length + 1, waiting = false;
+    const wait = (ms: number) => { if (!waiting) { waiting = true; setTimeout(done, ms); } };
+    setTimeout(done, LIMIT);
+    void music.then((r) => { m = r; if (!--left) done(); else if (r?.lyrics) setTimeout(done, PATIENCE); else wait(LONGER); });
+    asked.forEach((p, i) => void p.then((r) => { got[i] = r; if (!--left) done(); else if (r && wordy(r) && (r.exactVideo || sameSong(r, named.names))) wait(LONGER); }));
+  });
+  missed += [m, ...got].filter((r) => r === undefined).length;
+  const names = m?.name ? [m.name, ...named.names] : named.names;
+  // The label's name for it may be the one Unison knows.
+  if (m?.name && !m.lyrics && !got.some((c) => c)) got.push(await quiet(unisonByName(m.name)));
+  const song = m?.song, timed = m?.lyrics;
+  return {
+    names, missed, unison: got.filter((c): c is Copy => !!c),
+    ytm: song && timed ? [{ title: song.title, artist: song.artist, seconds: song.seconds, exactVideo: false, score: 0, credit: { name: timed.from ? `${timed.from} via YouTube Music` : 'YouTube Music', url: `https://music.youtube.com/watch?v=${song.id}` }, lines: timed.lines.map((l) => ({ ...l, words: null })) }] : [],
+  };
+});
+
+/** LRCLIB: asked only when neither of the others will do. */
+const lastly = (info: VideoInfo, names: Name[], fresh = false) => once(`${info.id} lrclib`, fresh, async () => {
+  let missed = 0;
+  const quiet = <T>(p: Promise<T>) => p.catch(() => { missed++; return null; });
+  let copies = (await Promise.all(names.slice(0, 4).map((n) => quiet(lrclib({ track_name: n.title, ...(n.artists[0] ? { artist_name: n.artists[0] } : {}) }))))).flat().filter((c): c is Copy => !!c);
+  if (!copies.some((c) => sameSong(c, names))) {
+    // Singers under other spellings, soundtracks filed under the film: by the title alone, then by all of it.
+    const more = await Promise.all([...names.slice(0, 2).map((n) => quiet(lrclib({ track_name: n.title }))), quiet(lrclib({ q: `${names[0]?.title ?? ''} ${names[0]?.artists[0] ?? ''}`.trim() }))]);
+    copies = copies.concat(more.flat().filter((c): c is Copy => !!c));
+  }
+  return { copies, missed };
+});
+
+export async function find(info: VideoInfo, captions: { own: Caption[] | null; auto: boolean; sung: boolean; lang: string } | null, how: { refused?: Marks[]; fresh?: boolean; /** The listener says it is a song. */ sure?: boolean } = {}): Promise<Answer> {
+  const read = readTitle(info.title, info.author);
+  if (!how.sure && !mayBeSong(info, read)) return { none: 'not a song' };
+  const { names, ...asked } = await gather(info, read, how.fresh), named = { ...read, names };
+  let missed = asked.missed;
   const refused = (lines: { text: string }[]) => !!how.refused?.some((m) => sameWords(m, lines));
-  const copies = gathered.copies.filter((c) => !refused(c.lines));
-  let got = choose(copies, info, named, captions?.own ?? null);
-  if (got && got !== 'captions') {
+  const allowed = (cs: Copy[]) => cs.filter((c) => !refused(c.lines));
+  const heard = captions?.own ?? null;
+  // Sung in Tamil, spelled out in our letters: only when nobody has it in Tamil.
+  const letters = expectedScript(info.captions.filter((c) => c.auto).map((c) => c.lang));
+  const spelled = (c: { lines: Copy['lines'] }) => !!letters && songScript(c.lines.map((l) => l.text)) === 'Latn';
+  let copies = [...allowed(asked.ytm), ...allowed(asked.unison)];
+  let got: Fitted | null = null, latin: Fitted | null = null;
+  for (const from of [asked.ytm, asked.unison]) {
+    const c = choose(allowed(from), info, named, heard);
+    if (c === 'captions') return { needsCaptions: true };
+    if (c && spelled(c)) latin ??= c; else if (c) { got = c; break; }
+  }
+  if (!got) {
+    const more = await lastly(info, names, how.fresh);
+    missed += more.missed; copies = copies.concat(allowed(more.copies));
+    const c = choose(allowed(more.copies), info, named, heard);
+    if (c === 'captions') { if (!latin) return { needsCaptions: true }; got = latin; } else got = c && !(latin && spelled(c)) ? c : latin;
+  }
+  if (got) {
     got = withWords(got, copies, named);
     // A copy of the right length can still be timed to another cut: the captions have the last word.
     if (got.fit === 'length' && captions?.own?.length) {
@@ -201,7 +247,6 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
       if (shift && median(shift.map(Math.abs)) > 0.45) got = { ...got, lines: moved(sung, shift), fit: 'captions' };
     }
   }
-  if (got === 'captions') return { needsCaptions: true };
   if (!got) {
     // Nobody has it. The video's own captions, when people wrote them.
     const mine = info.captions.some((c) => !c.auto);
@@ -214,7 +259,8 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
   }
   const lines = finish(got.lines, info.seconds);
   if (lines.length < 4) return { none: 'too few lines' };
-  return { found: await dress({ title: named.names.find((n) => titleAcross(n.title, got.copy.title) > 0.7)?.title ?? got.copy.title, artist: got.copy.artist, lines, fit: got.fit, credit: got.copy.credit }, null), ...(missed ? { unsure: true } : {}) };
+  const title = named.names.find((n) => titleAcross(n.title, got.copy.title) > 0.7)?.title ?? got.copy.title;
+  return { found: await dress({ title, artist: singer(got.copy.artist, title), lines, fit: got.fit, credit: got.copy.credit }, null), ...(missed ? { unsure: true } : {}) };
 }
 
 /** Adds how each line is read. */

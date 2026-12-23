@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitToCaptions, settle, pickTrack } from '../src/shared/fit';
+import { byScraps, fitToCaptions, settle, pickTrack } from '../src/shared/fit';
 const words = ['amber', 'river', 'window', 'silver', 'morning', 'garden', 'thunder', 'paper', 'velvet', 'harbor', 'ember', 'lantern'];
 let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
 const song = (() => { let t = 10; return Array.from({ length: 30 }, (_, i) => { const l = { start: t, text: `${words[i % 12]} ${words[(i * 5 + 3) % 12]} ${words[(i * 7 + 1) % 12]}` }; t += 2.2 + rnd() * 3; return l; }); })();
@@ -36,4 +36,19 @@ it('a chant paired with its next round moves nothing', () => {
 it('a scene in the middle moves what follows it', () => {
   const got = settle([...Array(12).fill(8), ...Array(12).fill(31)])!;
   expect(got.slice(0, 11).every((d) => d === 8) && got.slice(13).every((d) => d === 31)).toBe(true);
+});
+
+describe('captions a machine misheard', () => {
+  // Made-up lines; most syllables of the captions replaced by others, and the lines broken elsewhere.
+  const SYL = '가나다라마바사아자차카타파하고노도로모보소오조초코토포호구누두루무부수우주추쿠투푸후기니디리미비시이지치키티피히';
+  const make = (seed: number) => { let x = seed; const r = () => (x = (x * 48271) % 2147483647) / 2147483647; const syl = () => SYL[Math.floor(r() * SYL.length)]; return { r, syl, lines: Array.from({ length: 40 }, (_, i) => ({ start: 5 + i * 4.6, text: Array.from({ length: 12 }, (_, k) => (k % 4 === 3 ? ' ' : syl())).join('') })) }; };
+  const misheard = (s: ReturnType<typeof make>, shift: number, right: number) => Array.from({ length: 20 }, (_, i) => { const [a, b] = [s.lines[i * 2], s.lines[i * 2 + 1]]; return { start: a.start + shift, end: b.start + shift + 6, text: [...`${a.text} ${b.text}`].map((c) => (c === ' ' || s.r() < right ? c : s.syl())).join('') }; });
+  it('still say where the song starts', () => { const s = make(7), caps = misheard(s, 17, 0.6); const d = byScraps(s.lines, caps); expect(d).not.toBeNull(); expect(Math.abs(d! - 17)).toBeLessThan(0.6); expect(fitToCaptions(s.lines, caps)).toHaveLength(40); });
+  it('still say so when heard well but broken in the middle of lines', () => {
+    const s = make(11), all = s.lines.flatMap((l) => [...l.text].map((c, k) => ({ c, t: l.start + 23 + k * 0.4 })));
+    const caps = []; for (let i = 5; i < all.length; i += 17) caps.push({ start: all[i].t, end: all[i].t + 5, text: all.slice(i, i + 17).map((x) => x.c).join('') });
+    const fit = fitToCaptions(s.lines, caps); expect(fit).not.toBeNull(); for (const d of fit!) expect(Math.abs(d - 23)).toBeLessThan(0.8);
+  });
+  it('say nothing about another song', () => { for (let k = 1; k <= 12; k++) expect(byScraps(make(k * 101).lines, misheard(make(k * 977 + 5), 9, 0.8))).toBeNull(); });
+  it('are not used to move a song that already fits by its length', () => { const s = make(7); expect(fitToCaptions(s.lines, misheard(s, 0.6, 0.5), true)).toBeNull(); });
 });

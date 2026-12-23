@@ -29,5 +29,11 @@ describe('readTitle', () => {
     expect(readTitle('How to fix a leaking tap - easy guide', 'Plumbing Joe').songlike).toBe(false);
     expect(readTitle('My day in Tokyo', 'Vlogger').songlike).toBe(false);
   });
+  it('leaves no slash behind when what followed it was only the kind of upload', () => {
+    const n = readTitle('[MV] 원슈타인 (Wonstein) - 존재만으로 (Your Existence) / Official Music Video', 'SEOUL MUSIC / 서울뮤직').names;
+    expect(n.some((x) => x.title === '존재만으로' && x.artists[0] === '원슈타인')).toBe(true); expect(n.some((x) => x.title === 'Your Existence')).toBe(true); expect(n.every((x) => !/\/\s*$/.test(x.title + x.artists.join('')))).toBe(true);
+  });
+  it('reads "Song / Artist"', () => { expect(readTitle('夜に駆ける / YOASOBI', 'Ayase / YOASOBI').names[0]).toEqual({ title: '夜に駆ける', artists: ['YOASOBI', 'Ayase'] }); });
+  it('leaves the slash in a name alone', () => { expect(readTitle('AC/DC - Thunderstruck (Official Video)', 'acdcVEVO').names[0]).toMatchObject({ title: 'Thunderstruck', artists: ['AC/DC', 'acdc'] }); });
   it('knows other performances', () => expect(readTitle('Adele - Hello (Live at the NRJ Awards)', 'AdeleVEVO').altered).toBe(true));
 });

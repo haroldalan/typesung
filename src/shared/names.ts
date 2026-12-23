@@ -27,7 +27,7 @@ const SONG = /\b(?:official (?:music )?(?:video|audio|mv|m\/v|lyric video|visual
 /** Words that only say what kind of upload it is. */
 const JUNK = /\b(?:official|music|lyrics?|video|audio|visuali[sz]er|mv|m\/v|m v|hd|hq|4k|8k|uhd|1080p|60 ?fps|full song|full video|video song|lyrical|letra|performance (?:video|ver(?:sion)?\.?)|dance practice|explicit|clean|clip officiel|clip|videoclip oficial|video oficial|videoclip|remastered(?: \d{4})?|color coded|han\/?rom\/?eng|with|not a|\d{4} remaster)\b|\uac00\uc0ac|\u6b4c\u8a5e|\u6b4c\u8bcd|\ubba4\uc9c1\ube44\ub514\uc624/gi;
 
-const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/^[\s\-\u2013\u2014|:~,.&]+|[\s\-\u2013\u2014|:~,&]+$/g, '').trim();
+const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/^[\s\-\u2013\u2014|:~,.&/]+|[\s\-\u2013\u2014|:~,&/]+$/g, '').trim();
 /** Brackets that hold nothing but junk go; one that names a singer or a version stays. */
 function stripped(s: string): string {
   let t = s.replace(/[([\u3010\uff08\uff3b]([^)\]\u3011\uff09\uff3d]*)[)\]\u3011\uff09\uff3d]/g, (all, inner: string) => {
@@ -69,32 +69,40 @@ export function readTitle(raw: string, author: string): Named {
     const a = [...new Set(artists.map(tidy).filter(Boolean))].slice(0, 8);
     if (!names.some((n) => n.title === t && n.artists[0] === a[0])) names.push({ title: t, artists: a });
   };
-  const by = channel(author);
-  if (/ - Topic$/i.test(author)) { add(raw, [by]); return { names, ...flags }; }
+  if (/ - Topic$/i.test(author)) { add(raw, [channel(author)]); return { names, ...flags }; }
+  // "Ayase / YOASOBI": a channel of both.
+  const by = author.split(/\s+\/\s+/).map(channel).filter(Boolean);
   const text = raw.normalize('NFKC').replace(/@(\w)/g, '$1');
-  const segments = text.split(/\s*[|\uff5c]\s*/).map(stripped).filter(Boolean);
+  // "Song / Artist", "... / Official Music Video": a slash with room around it parts them; the one in AC/DC does not.
+  const segments = text.split(/\s*[|\uff5c]\s*|\s+\/\s+/).map(stripped).filter(Boolean);
   const head = segments[0] ?? stripped(text);
   const others = segments.slice(1).flatMap(people);
   const singers = /\b(?:feat|ft)\b\.?\s*([^)\]|]+)/i.exec(text)?.[1];
   const guests = singers ? people(singers) : [];
   // ARTIST 'Title', ARTIST\u300cTitle\u300d
   const quote = quoted(head);
-  if (quote) add(quote.inner, [...people(dropFeat(head.slice(0, quote.at)).replace(/\s*-\s*$/, '')), by, ...guests]);
+  if (quote) add(quote.inner, [...people(dropFeat(head.slice(0, quote.at)).replace(/\s*-\s*$/, '')), ...by, ...guests]);
   // \u3010ARTIST\u3011Title
   const tag = /^\u3010([^\u3011]+)\u3011\s*(.+)$/.exec(head);
-  if (tag) add(tag[2], [...people(tag[1]), by]);
+  if (tag) add(tag[2], [...people(tag[1]), ...by]);
   const dash = /^(.+?)\s+[-\u2013\u2014~:_]\s+(.+)$/.exec(head) ?? /^(.+?)\s*[\u2013\u2014]\s*(.+)$/.exec(head);
   if (dash) {
     const left = dash[1], right = dash[2];
-    add(right, [...people(dropFeat(left)), by, ...guests]);
-    add(left, [...people(dropFeat(right)), ...others, by, ...guests]);
+    add(right, [...people(dropFeat(left)), ...by, ...guests]);
+    add(left, [...people(dropFeat(right)), ...others, ...by, ...guests]);
   }
   // Film: Song
   const film = /^([^:]{2,40}):\s+(.+)$/.exec(head);
-  if (film) add(film[2].replace(/\s*\((?:hindi|tamil|telugu|kannada|malayalam)\)/i, ''), [...others, by, film[1]]);
-  if (!dash && !quote && !tag && !film || others.length) add(dash ? dash[1] : head, [...others, by, ...guests]);
+  if (film) add(film[2].replace(/\s*\((?:hindi|tamil|telugu|kannada|malayalam)\)/i, ''), [...others, ...by, film[1]]);
+  if (!dash && !quote && !tag && !film || others.length) add(dash ? dash[1] : head, [...others, ...by, ...guests]);
   if (/ - |[|\u300c]/.test(raw) || quote) flags.songlike ||= !!quote && /mv|m\/v/i.test(raw);
   return { names: twice(names).slice(0, 6), ...flags };
+}
+
+/** A name as the song's label gave it: "Hello (Official Music Video)" by "Lady Gaga & Bruno Mars". */
+export function official(title: string, by: string): Name {
+  const each = by.split(/\s*(?:,|&)\s*/).map(tidy).filter(Boolean);
+  return { title: dropFeat(stripped(title)) || title, artists: [...new Set([...each, tidy(by)])].slice(0, 8) };
 }
 
 /** Worth asking the lyrics sites about? Other videos' titles are never sent anywhere. */
