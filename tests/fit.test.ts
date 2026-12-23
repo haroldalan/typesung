@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { fitToCaptions, pickTrack } from '../src/shared/fit';
+const words = ['amber', 'river', 'window', 'silver', 'morning', 'garden', 'thunder', 'paper', 'velvet', 'harbor', 'ember', 'lantern'];
+let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+const song = (() => { let t = 10; return Array.from({ length: 30 }, (_, i) => { const l = { start: t, text: `${words[i % 12]} ${words[(i * 5 + 3) % 12]} ${words[(i * 7 + 1) % 12]}` }; t += 2.2 + rnd() * 3; return l; }); })();
+describe('fitToCaptions', () => {
+  it('finds an intro', () => {
+    const got = fitToCaptions(song, song.map((l) => ({ start: l.start + 31.4 + (rnd() - 0.5) * 0.3, end: l.start + 34, text: l.text })))!;
+    for (const d of got) expect(Math.abs(d - 31.4)).toBeLessThan(0.3);
+  });
+  it('finds a scene in the middle', () => {
+    const got = fitToCaptions(song, song.map((l, i) => ({ start: l.start + 5 + (i >= 15 ? 22 : 0), end: l.start + 8, text: l.text })))!;
+    expect(got[3]).toBeCloseTo(5, 1); expect(got[26]).toBeCloseTo(27, 1);
+  });
+  it('fits by rhythm to captions in another language', () => {
+    const got = fitToCaptions(song, song.map((l, i) => ({ start: l.start + 18.7, end: l.start + 21, text: `다른 말 ${'가나다라마바사'[i % 7]}${i}` })))!;
+    expect(got[0]).toBeCloseTo(18.7, 0);
+  });
+  it('refuses captions of something else', () => {
+    let t = 3; const other = Array.from({ length: 40 }, (_, i) => ({ start: (t += 1 + rnd() * 4), end: t + 1, text: `이야기 ${i}` }));
+    expect(fitToCaptions(song, other)).toBeNull();
+  });
+});
+describe('pickTrack', () => {
+  const t = (lang: string, auto = false) => ({ id: lang, lang, auto });
+  it('takes people\'s captions in the language sung', () => expect(pickTrack([t('en'), t('en', true), t('ko')], '뉴진스')).toMatchObject({ track: { lang: 'en', auto: false }, sung: true }));
+  it('never takes a translation for the words', () => expect(pickTrack([t('en'), t('ja')], '에스파')).toMatchObject({ sung: false }) );
+});

@@ -1,0 +1,84 @@
+// Fits lyrics timed to a recording onto a video that isn't cut the same: an intro before the
+// song, a scene in the middle. The video's own captions say when each line is really sung.
+import type { Caption, CaptionTrack } from './video';
+
+export interface Timed { start: number; text: string }
+
+const flat = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, '');
+function pairs(s: string): Map<string, number> { const m = new Map<string, number>(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); m.set(k, (m.get(k) ?? 0) + 1); } return m; }
+/** 0..1: how alike two texts read. */
+export function alike(a: string, b: string): number {
+  const x = flat(a), y = flat(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  if (x.length < 2 || y.length < 2) return 0;
+  const p = pairs(x), q = pairs(y); let n = 0;
+  for (const [k, c] of p) n += Math.min(c, q.get(k) ?? 0);
+  return (2 * n) / (x.length + y.length - 2);
+}
+
+/** Captions that are sung words: no "[Music]", no note signs, no lone names. */
+export function sungCaptions(cs: Caption[]): Caption[] {
+  return cs.map((c) => ({ ...c, text: c.text.replace(/[\u2669-\u266f]/g, ' ').replace(/\[[^\]]*\]|\([^)]*(?:music|applause|\uc74c\uc545)[^)]*\)/gi, ' ').replace(/\s+/g, ' ').trim() })).filter((c) => flat(c.text).length > 0);
+}
+
+/** How far the video runs behind the recording at each line, by lines that read the same in both. Null: too few do. */
+function byText(lines: Timed[], caps: Caption[]): (number | null)[] | null {
+  const n = lines.length, m = caps.length;
+  // Best in-order pairing: each line with one caption (or two captions run together).
+  const sim: number[][] = lines.map((l) => caps.map((c, j) => { const one = alike(l.text, c.text); if (one >= 0.6) return one; const two = j + 1 < m ? alike(l.text, `${c.text} ${caps[j + 1].text}`) : 0; const part = flat(c.text).length >= 5 && flat(l.text).startsWith(flat(c.text)) ? 0.7 : 0; return Math.max(one, two * 0.98, part); }));
+  const best = Array.from({ length: n + 1 }, () => new Float32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], sim[i][j] >= 0.55 ? sim[i][j] + best[i + 1][j + 1] : 0);
+  const got: (number | null)[] = lines.map(() => null);
+  let i = 0, j = 0, count = 0;
+  while (i < n && j < m) {
+    if (sim[i][j] >= 0.55 && Math.abs(best[i][j] - (sim[i][j] + best[i + 1][j + 1])) < 1e-4) { got[i] = caps[j].start - lines[i].start; count++; i++; j++; } else if (best[i + 1][j] >= best[i][j + 1]) i++; else j++;
+  }
+  return count >= Math.max(4, n * 0.3) ? got : null;
+}
+
+/** The one shift that lands most lines on a caption's start, whatever language the captions are in. */
+function byRhythm(lines: Timed[], caps: Caption[]): number | null {
+  if (lines.length < 8 || caps.length < 8) return null;
+  const starts = caps.map((c) => c.start).sort((a, b) => a - b);
+  const near = (t: number) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (starts[mid] < t) lo = mid + 1; else hi = mid; } return Math.min(Math.abs(starts[lo] - t), lo ? Math.abs(starts[lo - 1] - t) : 9); };
+  const score = (d: number) => lines.reduce((a, l) => a + Math.max(0, 1 - near(l.start + d) / 0.4), 0) / lines.length;
+  let best = 0, at = 0; const all: [number, number][] = [];
+  for (let d = -60; d <= 150; d += 0.1) { const s = score(d); all.push([d, s]); if (s > best) { best = s; at = d; } }
+  const second = Math.max(...all.filter(([d]) => Math.abs(d - at) > 1.2).map(([, s]) => s));
+  return best >= 0.5 && best > second * 1.3 ? at : null;
+}
+
+export const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+
+/** Seconds to add to each line, or null when the captions can't say. */
+export function fitToCaptions(lines: Timed[], captions: Caption[], wordsOnly = false): number[] | null {
+  const caps = sungCaptions(captions);
+  const read = byText(lines, caps);
+  if (!read && wordsOnly) return null;
+  if (!read) { const d = byRhythm(lines, caps); return d === null ? null : lines.map(() => d); }
+  // Around each line, what most of its neighbours say: one wrong pair moves nothing, a scene in
+  // the middle of the video moves everything after it.
+  const known = read.flatMap((d, i) => (d === null ? [] : [{ i, d }]));
+  const out = lines.map((_, i) => {
+    const close = [...known].sort((a, b) => Math.abs(a.i - i) - Math.abs(b.i - i)).slice(0, 5).map((k) => k.d);
+    return median(close);
+  });
+  const off = known.filter((k) => Math.abs(k.d - out[k.i]) > 1.2).length;
+  return off > known.length * 0.35 ? null : out;
+}
+
+const base = (l: string) => l.toLowerCase().split('-')[0];
+/** The caption track to read: one in the language sung, written by people, if there is one. `sung`: it is the words themselves. */
+export function pickTrack(tracks: CaptionTrack[], title: string): { track: CaptionTrack; sung: boolean } | null {
+  if (!tracks.length) return null;
+  const auto = tracks.find((t) => t.auto);
+  const byTitle = /[\uac00-\ud7af]/.test(title) ? 'ko' : /[\u3040-\u30ff]/.test(title) ? 'ja' : /[\u0900-\u097f]/.test(title) ? 'hi' : null;
+  const lang = auto ? base(auto.lang) : byTitle;
+  const people = tracks.filter((t) => !t.auto && !/latn/i.test(t.lang));
+  const own = lang ? people.find((t) => base(t.lang) === lang) : people.length === 1 ? people[0] : undefined;
+  if (own) return { track: own, sung: true };
+  if (auto) return { track: auto, sung: true };
+  const any = people.find((t) => base(t.lang) === 'en') ?? people[0] ?? tracks[0];
+  return { track: any, sung: false };
+}

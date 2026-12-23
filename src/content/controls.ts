@@ -1,0 +1,79 @@
+// One button among YouTube's own, and the small panel it opens.
+import type { Settings } from './settings';
+import type { Found } from '../shared/video';
+
+export interface Actions { set(patch: Partial<Settings>): void; nudge(by: number): void }
+export interface View { settings: Settings; found: Found | null; nudge: number; why: string | null; look: string }
+
+/** A singer with a line of words passing behind. */
+function icon(): SVGSVGElement {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '24'); svg.setAttribute('height', '24'); svg.setAttribute('aria-hidden', 'true');
+  for (const d of ['M12 4.200a2.700 2.700 0 1 1 0 5.400 2.700 2.700 0 0 1 0-5.400Z', 'M7 20c0-5 1.600-9 5-9s5 4 5 9H7Z', 'M2 11.200h4.300c-.500 1-.900 2-1.100 3.200H2v-3.200Z', 'M17.700 11.200H22v3.200h-3.200c-.200-1.200-.600-2.200-1.100-3.200Z']) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('fill', '#fff'); svg.append(p); }
+  return svg;
+}
+
+const CSS = `
+:host{all:initial;position:absolute;right:16px;bottom:74px;z-index:2400;font:500 13px/1.35 Roboto,Arial,sans-serif;color:#fff}
+.p{width:268px;padding:6px 0;border-radius:14px;background:rgba(22,22,24,.78);backdrop-filter:blur(28px) saturate(1.5);box-shadow:0 8px 40px rgba(0,0,0,.4),inset 0 0 0 .5px rgba(255,255,255,.14);animation:in .16s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+.r{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 16px;min-height:22px}
+button{all:unset;cursor:pointer;box-sizing:border-box}button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.sw{width:36px;height:20px;border-radius:10px;background:rgba(255,255,255,.26);position:relative;transition:background .15s}.sw::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}.sw[aria-checked=true]{background:#fff}.sw[aria-checked=true]::after{transform:translateX(16px);background:#141416}
+.seg{display:flex;background:rgba(255,255,255,.1);border-radius:9px;padding:2px;margin:2px 16px 8px}.seg button{flex:1;text-align:center;padding:6px 0;border-radius:7px;color:rgba(255,255,255,.75)}.seg button[aria-checked=true]{background:#fff;color:#141416}
+.st{display:flex;align-items:center;gap:4px}.st button{width:26px;height:26px;border-radius:50%;text-align:center;line-height:26px;background:rgba(255,255,255,.12);font-size:15px}.st span{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
+.c{padding:8px 16px 10px;color:rgba(255,255,255,.66);font-size:12px;font-weight:400}.c a{color:rgba(255,255,255,.9)}
+.off .d{display:none}`;
+
+export class Controls {
+  private button: HTMLButtonElement | null = null;
+  private host: HTMLElement | null = null;
+  constructor(private act: Actions, private view: () => View) {
+    addEventListener('pointerdown', (e) => { if (this.host && !e.composedPath().includes(this.host) && !(this.button && e.composedPath().includes(this.button))) this.close(); }, true);
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.host) { this.close(); this.button?.focus(); } }, true);
+  }
+  /** Shown only on songs. */
+  mount(player: HTMLElement) {
+    const bar = player.querySelector('.ytp-right-controls-left') ?? player.querySelector('.ytp-right-controls');
+    if (!bar || bar.querySelector('.lv-button')) return;
+    const b = (this.button = document.createElement('button'));
+    b.className = 'ytp-button lv-button';
+    b.title = 'Lyric video'; b.setAttribute('aria-label', 'Lyric video'); b.setAttribute('aria-haspopup', 'dialog');
+    b.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;vertical-align:top';
+    b.append(icon());
+    b.addEventListener('click', (e) => { e.stopPropagation(); this.host ? this.close() : this.open(player); });
+    bar.prepend(b);
+  }
+  unmount() { this.close(); this.button?.remove(); this.button = null; }
+  close() { this.host?.remove(); this.host = null; }
+  refresh() { if (this.host) this.draw(); }
+
+  private open(player: HTMLElement) {
+    this.host = document.createElement('div');
+    this.host.attachShadow({ mode: 'open' });
+    for (const ev of ['click', 'dblclick', 'keydown', 'mousedown']) this.host.addEventListener(ev, (e) => { if ((e as KeyboardEvent).key !== 'Escape') e.stopPropagation(); });
+    player.append(this.host);
+    this.draw();
+  }
+  private draw() {
+    const { settings: s, found, nudge, why } = this.view();
+    const root = this.host!.shadowRoot!;
+    const focus = (root.activeElement as HTMLElement | null)?.dataset.k;
+    const el = (tag: string, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); e.append(...kids); return e; };
+    const sw = (k: string, on: boolean, label: string, f: () => void) => { const b = el('button', { class: 'sw', role: 'switch', 'aria-checked': String(on), 'aria-label': label, 'data-k': k }); b.onclick = f; return el('div', { class: 'r' }, label, b); };
+    const looks = el('div', { class: 'seg d', role: 'radiogroup', 'aria-label': 'Look' });
+    for (const [k, name] of [['auto', 'Auto'], ['bold', 'Poster'], ['cinema', 'Film']] as const) { const b = el('button', { role: 'radio', 'aria-checked': String(s.look === k), 'data-k': k }, name); b.onclick = () => this.act.set({ look: k }); looks.append(b); }
+    const less = el('button', { 'aria-label': 'Lyrics earlier', 'data-k': 'less' }, '\u2212'), more = el('button', { 'aria-label': 'Lyrics later', 'data-k': 'more' }, '+');
+    less.onclick = () => this.act.nudge(-0.1); more.onclick = () => this.act.nudge(0.1);
+    const read = !!found?.lines.some((l) => l.romanized);
+    const panel = el('div', { class: `p${s.on ? '' : ' off'}`, role: 'dialog', 'aria-label': 'Lyric video' }, sw('on', s.on, 'Lyric video', () => this.act.set({ on: !s.on })), looks);
+    if (read) { const r = sw('read', s.readings, 'Romanized line', () => this.act.set({ readings: !s.readings })); r.classList.add('d'); panel.append(r); }
+    if (found) panel.append(el('div', { class: 'r d' }, 'Timing', el('div', { class: 'st' }, less, el('span', {}, `${nudge > 0 ? '+' : ''}${nudge.toFixed(1)} s`), more)));
+    const c = found?.credit;
+    if (c) { const line = el('div', { class: 'c' }, 'Lyrics from ', el('a', { href: c.url, target: '_blank', rel: 'noopener' }, c.name)); if (c.by) line.append(' \u00b7 submitted by ', c.byUrl ? el('a', { href: c.byUrl, target: '_blank', rel: 'noopener' }, c.by) : c.by); panel.append(line); } else if (found) panel.append(el('div', { class: 'c' }, 'Lyrics from the video\u2019s own captions'));
+    else if (why) panel.append(el('div', { class: 'c' }, why));
+    root.replaceChildren(el('style', {}, CSS), panel);
+    if (focus) root.querySelector<HTMLElement>(`[data-k="${focus}"]`)?.focus();
+  }
+}

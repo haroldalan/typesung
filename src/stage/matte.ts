@@ -1,0 +1,43 @@
+/** The line to the hidden frame that finds people (entrypoints/matte). */
+export class MatteLink {
+  ready = false;
+  failed = false;
+  private frame: HTMLIFrameElement;
+  private port: MessagePort | null = null;
+  private waiting = new Map<number, (m: ImageBitmap | null) => void>();
+  private next = 1;
+  /** Mean time from a frame going out to its answer, ms. */
+  took = 12;
+
+  constructor(url: string) {
+    const f = (this.frame = document.createElement('iframe'));
+    f.src = url;
+    f.tabIndex = -1;
+    f.setAttribute('aria-hidden', 'true');
+    f.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none;z-index:-1';
+    f.onload = () => {
+      const ch = new MessageChannel();
+      this.port = ch.port1;
+      ch.port1.onmessage = (e) => {
+        const d = e.data;
+        if (d.ready) this.ready = true;
+        else if (d.id == null) this.failed = true;
+        else { const done = this.waiting.get(d.id); this.waiting.delete(d.id); done?.(d.mask ?? null); }
+      };
+      f.contentWindow!.postMessage('lv-matte-port', new URL(url).origin, [ch.port2]);
+    };
+    document.documentElement.append(f);
+  }
+  get inFlight() { return this.waiting.size; }
+  async find(bitmap: ImageBitmap): Promise<ImageBitmap | null> {
+    if (!this.port || !this.ready) { bitmap.close(); return null; }
+    const id = this.next++;
+    const t0 = performance.now();
+    return new Promise((resolve) => {
+      const stop = setTimeout(() => { if (this.waiting.delete(id)) resolve(null); }, 1500);
+      this.waiting.set(id, (m) => { clearTimeout(stop); this.took += (performance.now() - t0 - this.took) * 0.1; resolve(m); });
+      this.port!.postMessage({ id, bitmap }, [bitmap]);
+    });
+  }
+  close() { this.port?.close(); this.frame.remove(); this.waiting.forEach((r) => r(null)); this.waiting.clear(); this.ready = false; }
+}

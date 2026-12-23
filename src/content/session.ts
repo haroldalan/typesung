@@ -1,0 +1,195 @@
+// Watches what YouTube plays. When it is a song whose lyrics we have, in time with this very
+// video, the page becomes the stage by itself; anything else is left exactly as YouTube made it.
+import { TAG, type Reply } from '../shared/wire';
+import type { Answer, Caption, Found, VideoInfo } from '../shared/video';
+import { pickTrack } from '../shared/fit';
+import { readTitle } from '../shared/names';
+import { Stage } from '../stage/stage';
+import { loadFonts } from '../stage/fonts';
+import { units } from '../stage/director';
+import type { Look, Song } from '../stage/types';
+import { Controls } from './controls';
+import { DEFAULTS, load, nudgeOf, save, saveNudge, type Settings } from './settings';
+
+const PAGE_CSS = `
+html.lv-on #full-bleed-container.ytd-watch-flexy{height:100vh!important;max-height:none!important;min-height:0!important}
+html.lv-on #page-manager.ytd-app{margin-top:0!important}
+html.lv-on ytd-watch-flexy[fullscreen] #full-bleed-container{height:100vh!important}
+html.lv-on.lv-top #masthead-container.ytd-app{opacity:0;transition:opacity .25s}
+html.lv-on.lv-top #masthead-container.ytd-app:hover,html.lv-on.lv-top #masthead-container.ytd-app:focus-within,html.lv-on.lv-top.lv-peek #masthead-container.ytd-app{opacity:1}
+html.lv-live .ytp-caption-window-container,html.lv-live .ytp-iv-video-content,html.lv-live .ytp-ce-element,html.lv-live .iv-branding,html.lv-live .ytp-paid-content-overlay:empty{display:none!important}
+html.lv-on:not([dark]) #full-bleed-container.ytd-watch-flexy{background:#000}`;
+
+let n = 0;
+function ask<T>(what: 'info' | 'captions', data?: unknown): Promise<T | null> {
+  const id = ++n;
+  return new Promise((resolve) => {
+    const stop = setTimeout(() => { removeEventListener('message', on); resolve(null); }, 6000);
+    const on = (e: MessageEvent) => { const m = e.data as Reply; if (e.source !== window || m?.tag !== TAG || m.dir !== 'reply' || m.id !== id) return; clearTimeout(stop); removeEventListener('message', on); resolve(m.data as T); };
+    addEventListener('message', on);
+    postMessage({ tag: TAG, dir: 'ask', id, what, data }, location.origin);
+  });
+}
+
+/** Slow and spare songs are filmed; busy ones are postered. */
+export function lookFor(found: Found): Look {
+  const L = found.lines;
+  const sung = L.reduce((a, l) => a + Math.max(0.8, l.end - l.start), 0);
+  const rate = L.reduce((a, l) => a + units(l.text), 0) / sung;
+  return rate < 9.2 ? 'cinema' : 'bold';
+}
+
+export class Session {
+  private settings: Settings = DEFAULTS;
+  private info: VideoInfo | null = null;
+  private found: Found | null = null;
+  private why: string | null = null;
+  private nudge = 0;
+  private stage: Stage | null = null;
+  private run = 0;
+  private widened = false;
+  private player: HTMLElement | null = null;
+  private watchAd: MutationObserver | null = null;
+  private controls = new Controls({ set: (p) => this.set(p), nudge: (d) => this.setNudge(d) }, () => ({ settings: this.settings, found: this.found, nudge: this.nudge, why: this.why, look: this.look() }));
+  private still = 0;
+
+  async start() {
+    this.settings = await load();
+    const style = document.createElement('style'); style.textContent = PAGE_CSS; document.documentElement.append(style);
+    document.addEventListener('yt-navigate-start', () => this.leavePage());
+    document.addEventListener('yt-navigate-finish', () => void this.arrive());
+    // The next video of a playlist, or a premiere starting: the player says so with new media.
+    document.addEventListener('loadedmetadata', () => void this.arrive(), true);
+    chrome.storage.onChanged.addListener((c, area) => { if (area === 'sync' && c.settings) { this.settings = { ...DEFAULTS, ...(c.settings.newValue as object) }; this.apply(); } });
+    addEventListener('scroll', () => this.edge(), { passive: true });
+    addEventListener('mousemove', (e) => document.documentElement.classList.toggle('lv-peek', e.clientY < 72), { passive: true });
+    setInterval(() => this.lookAtPicture(), 700);
+    if (import.meta.env.MODE === 'devkit') setInterval(() => { document.documentElement.dataset.lvPeek = JSON.stringify(this.peek()); }, 200);
+    void this.arrive();
+  }
+
+  private look(): Look { return this.settings.look !== 'auto' ? this.settings.look : this.found ? lookFor(this.found) : 'bold'; }
+
+  private async arrive() {
+    if (location.pathname !== '/watch') { if (this.info) { this.run++; this.clear(); } return; }
+    const id = new URLSearchParams(location.search).get('v');
+    if (!id || (this.info?.id === id && (this.found || this.why))) { this.apply(); return; }
+    const run = ++this.run;
+    this.clear();
+    let info: VideoInfo | null = null;
+    for (let i = 0; i < 20 && run === this.run; i++) {
+      info = await ask<VideoInfo>('info');
+      if (info?.id === id) break;
+      info = null;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    if (!info || run !== this.run) return;
+    this.info = info;
+    this.nudge = await nudgeOf(id);
+    let answer: Answer = await chrome.runtime.sendMessage({ type: 'find', info });
+    if (run === this.run && 'needsCaptions' in answer) {
+      const pick = pickTrack(info.captions, info.title + info.author);
+      // During an ad the player holds the ad's captions, not the song's.
+      await this.afterAd(run);
+      if (run !== this.run) return;
+      const own = pick ? await ask<Caption[]>('captions', { lang: pick.track.lang, auto: pick.track.auto }) : null;
+      if (run !== this.run) return;
+      answer = await chrome.runtime.sendMessage({ type: 'find', info, captions: { own: own ?? [], auto: pick?.track.auto ?? true, sung: pick?.sung ?? false, lang: pick?.track.lang ?? '' } });
+    }
+    if (run !== this.run) return;
+    if ('found' in answer) { this.found = answer.found; this.why = null; } else this.why = 'none' in answer ? answer.none : 'no lyrics found';
+    this.player = document.getElementById('movie_player');
+    if (this.found && this.player) {
+      this.watchAd?.disconnect();
+      this.watchAd = new MutationObserver(() => this.apply());
+      this.watchAd.observe(this.player, { attributes: true, attributeFilter: ['class'] });
+      this.controls.mount(this.player);
+    }
+    this.apply();
+    if ('found' in answer && answer.found.fit === 'length' && !(answer as any).kept) void this.check(run, info);
+  }
+
+  /** The song is up; its timing is checked against the video's captions, once per video. */
+  private async check(run: number, info: VideoInfo) {
+    const pick = pickTrack(info.captions, info.title + info.author);
+    if (!pick?.sung) return;
+    await this.afterAd(run);
+    if (run !== this.run) return;
+    const own = await ask<Caption[]>('captions', { lang: pick.track.lang, auto: pick.track.auto });
+    if (!own?.length || run !== this.run) return;
+    const answer: Answer = await chrome.runtime.sendMessage({ type: 'find', check: true, info, captions: { own, auto: pick.track.auto, sung: true, lang: pick.track.lang } });
+    if (run !== this.run || !('found' in answer) || answer.found.fit !== 'captions') return;
+    this.found = answer.found;
+    if (this.stage) this.stage.setSong({ ...this.stage.song, lines: answer.found.lines });
+  }
+
+  private ad = () => !!document.getElementById('movie_player')?.classList.contains('ad-showing');
+  private async afterAd(run: number) { while (run === this.run && this.ad()) await new Promise((r) => setTimeout(r, 400)); }
+
+  /** Makes the page what it should be now: the stage up or down. Safe to call at any time. */
+  private apply() {
+    const small = !!this.player?.classList.contains('ytp-player-minimized') || !!document.querySelector('ytd-app[miniplayer-is-active]');
+    const want = !!this.found && this.settings.on && location.pathname === '/watch' && !small;
+    if (want) this.widen(); else this.narrow();
+    // Ads play as YouTube shows them, untouched.
+    if (want && !this.ad()) void this.raise(); else this.lower();
+    this.controls.refresh();
+  }
+
+  private raising = false;
+  private async raise() {
+    const video = this.player?.querySelector('video');
+    if (!video || !this.found || !this.info || this.raising) return;
+    const look = this.look();
+    if (this.stage) { if (this.stage.look !== look) this.stage.setLook(look); if (this.stage.readings !== this.settings.readings) this.stage.setReadings(this.settings.readings); this.stage.offset = this.nudge; return; }
+    this.raising = true;
+    const run = this.run, found = this.found;
+    const named = readTitle(this.info.title, this.info.author);
+    const song: Song = { id: this.info.id, title: found.title, artist: found.artist, lines: found.lines, picture: named.written ? 'written' : named.audio ? 'still' : 'film' };
+    try {
+      await loadFonts(`${song.title} ${song.artist} ${song.lines.map((l) => l.text + (l.romanized ?? '')).join(' ')}`, (f) => chrome.runtime.getURL(`/fonts/${f}` as any));
+      if (run !== this.run || this.stage || !this.settings.on || this.ad()) return;
+      this.still = 0;
+      this.stage = new Stage({ host: this.player!, video, song, look, matteUrl: chrome.runtime.getURL('/matte.html'), before: this.player!.querySelector('.html5-video-container')?.nextSibling, onDead: () => { this.stage = null; document.documentElement.classList.remove('lv-live'); } });
+      this.stage.offset = this.nudge;
+      if (!this.settings.readings) this.stage.setReadings(false);
+      document.documentElement.classList.add('lv-live');
+    } catch (e) { console.warn('[lyric video] the stage could not start:', e); this.stage = null; this.narrow(); } finally { this.raising = false; }
+  }
+  private lower() { document.documentElement.classList.remove('lv-live'); const s = this.stage; this.stage = null; void s?.leave(); }
+
+  /** Fills the window: YouTube's own cinema mode, made as tall as the window. The page stays below. */
+  private widen() {
+    const root = document.documentElement, flexy = document.querySelector('ytd-watch-flexy');
+    if (!flexy || root.classList.contains('lv-on')) return;
+    root.classList.add('lv-on');
+    if (!flexy.hasAttribute('theater') && !flexy.hasAttribute('fullscreen')) { this.widened = true; document.querySelector<HTMLElement>('.ytp-size-button')?.click(); }
+    if (scrollY < 200) scrollTo(0, 0);
+    this.edge();
+    setTimeout(() => dispatchEvent(new Event('resize')), 60);
+  }
+  private narrow() {
+    const root = document.documentElement;
+    if (!root.classList.contains('lv-on')) return;
+    root.classList.remove('lv-on');
+    if (this.widened && document.querySelector('ytd-watch-flexy[theater]')) document.querySelector<HTMLElement>('.ytp-size-button')?.click();
+    this.widened = false;
+    setTimeout(() => dispatchEvent(new Event('resize')), 60);
+  }
+  private edge() { document.documentElement.classList.toggle('lv-top', scrollY < innerHeight * 0.5); }
+
+  /** A "video" that never moves is a cover: it gets a scene of its own. */
+  private lookAtPicture() {
+    const s = this.stage;
+    if (!s || s.song.picture !== 'film' || this.player?.querySelector('video')?.paused) return;
+    this.still = s.motion < 0.012 ? this.still + 1 : 0;
+    if (this.still >= 5) s.setPicture('still');
+  }
+
+  private set(p: Partial<Settings>) { this.settings = { ...this.settings, ...p }; void save(this.settings); this.apply(); }
+  private setNudge(d: number) { if (!this.info) return; this.nudge = Math.round((this.nudge + d) * 10) / 10; void saveNudge(this.info.id, this.nudge); if (this.stage) this.stage.offset = this.nudge; this.controls.refresh(); }
+  private leavePage() { this.controls.close(); }
+  private clear() { this.watchAd?.disconnect(); this.lower(); this.found = null; this.why = null; this.info = null; this.controls.unmount(); if (location.pathname !== '/watch') this.narrow(); }
+  /** For the test bench. */
+  peek() { return this.stage ? { ...this.stage.peek(), fit: this.found?.fit, look: this.stage.look, pic: this.stage.song.picture, lines: this.found?.lines.length } : { why: this.why, found: !!this.found, ad: this.ad() }; }
+}

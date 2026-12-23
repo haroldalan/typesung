@@ -1,0 +1,62 @@
+// Runs in YouTube's own JavaScript world: reads what the player knows and asks it for its captions.
+// It changes nothing and sends nothing anywhere; answers go to our content script only.
+import { TAG, type Ask } from '../src/shared/wire';
+import type { Caption, VideoInfo } from '../src/shared/video';
+
+export default defineContentScript({
+  matches: ['https://www.youtube.com/*'],
+  world: 'MAIN',
+  runAt: 'document_start',
+  main() {
+    const player = () => document.getElementById('movie_player') as any;
+
+    function info(): VideoInfo | null {
+      const r = player()?.getPlayerResponse?.();
+      const d = r?.videoDetails;
+      if (!d?.videoId) return null;
+      const owner = document.querySelector('ytd-watch-metadata ytd-video-owner-renderer');
+      const badge = (owner as any)?.data?.badges?.some?.((b: any) => /ARTIST/.test(b?.metadataBadgeRenderer?.style ?? '')) ?? false;
+      return {
+        id: d.videoId, title: d.title ?? '', author: d.author ?? '', seconds: Number(d.lengthSeconds) || 0,
+        category: r.microformat?.playerMicroformatRenderer?.category ?? null, live: !!d.isLiveContent && !!d.isLive, artistChannel: badge || !!owner?.querySelector('.badge-style-type-verified-artist'),
+        captions: (r.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? []).map((c: any) => ({ id: c.vssId, lang: c.languageCode, auto: c.kind === 'asr' })),
+      };
+    }
+
+    /** The player loads its own captions; we read its answer, then put its captions back as they were. */
+    async function captions(want: { lang: string; auto: boolean }): Promise<Caption[] | null> {
+      const p = player();
+      if (!p?.setOption) return null;
+      const before = (() => { try { return p.getOption('captions', 'track'); } catch { return null; } })();
+      const wasOn = document.querySelector('.ytp-subtitles-button')?.getAttribute('aria-pressed') === 'true';
+      const open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;
+      let done!: (v: Caption[] | null) => void;
+      const got = new Promise<Caption[] | null>((r) => (done = r));
+      const read = (text: string) => {
+        try {
+          const j = JSON.parse(text);
+          done((j.events ?? []).filter((e: any) => e.segs && !e.aAppend).map((e: any) => ({ start: e.tStartMs / 1000, end: (e.tStartMs + (e.dDurationMs ?? 0)) / 1000, text: e.segs.map((s: any) => s.utf8 ?? '').join('') })));
+        } catch { done(null); }
+      };
+      const wanted = (u: string) => u.includes('/api/timedtext') && new RegExp(`[?&]lang=${want.lang}(?:&|$)`).test(u) && /[?&]kind=asr/.test(u) === want.auto && !/[?&]tlang=/.test(u);
+      XMLHttpRequest.prototype.open = function (this: any, _m: string, u: any) { this.__lv = String(u); return open.apply(this, arguments as any); } as any;
+      XMLHttpRequest.prototype.send = function (this: any) { if (wanted(this.__lv ?? '')) this.addEventListener('load', () => read(this.responseText)); return send.apply(this, arguments as any); } as any;
+      try {
+        p.loadModule('captions');
+        await new Promise((r) => setTimeout(r, 400));
+        p.setOption('captions', 'track', { languageCode: want.lang, ...(want.auto ? { kind: 'asr' } : {}) });
+        return await Promise.race([got, new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
+      } catch { return null; } finally {
+        XMLHttpRequest.prototype.open = open; XMLHttpRequest.prototype.send = send;
+        try { p.setOption('captions', 'track', wasOn && before?.languageCode ? before : {}); if (!wasOn) p.unloadModule('captions'); } catch { /* the player went away */ }
+      }
+    }
+
+    addEventListener('message', async (e) => {
+      const m = e.data as Ask;
+      if (e.source !== window || m?.tag !== TAG || m.dir !== 'ask') return;
+      const data = m.what === 'info' ? info() : m.what === 'captions' ? await captions(m.data) : null;
+      postMessage({ tag: TAG, dir: 'reply', id: m.id, data }, location.origin);
+    });
+  },
+});

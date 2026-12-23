@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { readTitle } from '../src/shared/names';
+const cases: [string, string, string, string][] = [
+  ["NewJeans (뉴진스) 'Super Shy' Official MV", 'HYBE LABELS', 'Super Shy', 'NewJeans'],
+  ["aespa 에스파 'Whiplash' MV", 'SMTOWN', 'Whiplash', 'aespa'],
+  ["IU 'Love wins all' MV", '이지금 [IU Official]', 'Love wins all', 'IU'],
+  ['The Weeknd - Blinding Lights (Official Video)', 'TheWeekndVEVO', 'Blinding Lights', 'The Weeknd'],
+  ['YOASOBI「アイドル」 Official Music Video', 'YOASOBI', 'アイドル', 'YOASOBI'],
+  ['@laufey - From The Start (Lyrics)', 'Dan Music', 'From The Start', 'laufey'],
+  ['Daft Punk - Instant Crush (Official Video) ft. Julian Casablancas', 'DaftPunkVEVO', 'Instant Crush', 'Daft Punk'],
+  ['Fujii Kaze - Shinunoga E-Wa (Not a MV)', 'Fujii Kaze', 'Shinunoga E-Wa', 'Fujii Kaze'],
+  ['As It Was', 'Harry Styles - Topic', 'As It Was', 'Harry Styles'],
+  ['Rema, Selena Gomez - Calm Down (Official Music Video)', 'HeisRemaVEVO', 'Calm Down', 'Rema, Selena Gomez'],
+  ["Don't Start Now", 'Dua Lipa', "Don't Start Now", 'Dua Lipa'],
+  ['Stray Kids "神메뉴(God\'s Menu)" M/V', 'JYP Entertainment', "神메뉴(God's Menu)", 'Stray Kids'],
+  ['[MV] KISS OF LIFE _ Sticky', '1theK', 'Sticky', 'KISS OF LIFE'],
+  ['【Ado】うっせぇわ (Usseewa)', 'Ado', 'うっせぇわ (Usseewa)', 'Ado'],
+  ["LE SSERAFIM (르세라핌) 'ANTIFRAGILE' OFFICIAL M/V", 'HYBE LABELS', 'ANTIFRAGILE', 'LE SSERAFIM'],
+];
+describe('readTitle', () => {
+  for (const [raw, author, title, artist] of cases) it(raw, () => { const n = readTitle(raw, author); expect(n.names[0]?.title).toBe(title); expect(n.names[0]?.artists).toContain(artist.split(',')[0]); });
+  it('finds the singer among an Indian title\'s credits', () => {
+    const n = readTitle('Kesariya - Brahmāstra | Ranbir Kapoor, Alia Bhatt | Pritam | Arijit Singh | Amitabh Bhattacharya| 4K', 'Sony Music India');
+    expect(n.names.some((x) => x.title === 'Kesariya' && x.artists.includes('Arijit Singh'))).toBe(true);
+  });
+  it('finds a film\'s song', () => { const n = readTitle('JAWAN: Chaleya (Hindi) | Shah Rukh Khan | Nayanthara | Atlee | Anirudh | Arijit S, Shilpa R', 'T-Series'); expect(n.names.some((x) => x.title === 'Chaleya')).toBe(true); });
+  it('tells songs from videos about songs', () => {
+    expect(readTitle('Vocal coach reacts to Super Shy', 'Someone').not).toBe(true);
+    expect(readTitle('How to fix a leaking tap - easy guide', 'Plumbing Joe').songlike).toBe(false);
+    expect(readTitle('My day in Tokyo', 'Vlogger').songlike).toBe(false);
+  });
+  it('knows other performances', () => expect(readTitle('Adele - Hello (Live at the NRJ Awards)', 'AdeleVEVO').altered).toBe(true));
+});
