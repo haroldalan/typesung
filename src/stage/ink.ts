@@ -10,16 +10,18 @@ export const luma = ([r, g, b]: RGB) => r * 0.2126 + g * 0.7152 + b * 0.0722;
 /** How far a letter's brightness must be from what is behind it, and how much of the light there may be taken away for it. */
 export const APART = 0.4;
 export const MOST = 0.55;
+/** What light letters have to stand out from. */
+const glare = (p: Place) => Math.max(p.light, (p.peak ?? 0) * 0.92);
 const far = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
 
-export interface Place { /** Mean brightness where it stands, 0..1, and its colour. */ light: number; colour: RGB; /** How restless it is there, 0..1. */ busy: number; /** The shot's strongest colours. */ palette: { h: number; much: number }[] }
+export interface Place { /** Mean brightness where it stands, 0..1, and its colour. */ light: number; /** The same under the word that has it brightest: a white shirt behind one of four. */ peak?: number; colour: RGB; /** How restless it is there, 0..1. */ busy: number; /** The shot's strongest colours. */ palette: { h: number; much: number }[] }
 
 /** Dark letters need a bright, calm wall. On anything else they are lost, and light ones are not. */
 export const wantsDark = (p: Place) => p.light > 0.54 + 0.5 * Math.min(0.4, p.busy);
 /** How much of the light behind must go. */
-export const dimmed = (ink: Ink, p: Place): number => (ink.dark ? 0 : Math.min(MOST, Math.max(0.24, 1 - (Math.min(luma(ink.main), luma(ink.quiet)) - APART) / Math.max(0.05, p.light + p.busy * 0.35))));
+export const dimmed = (ink: Ink, p: Place): number => (ink.dark ? 0 : Math.min(MOST, Math.max(0.24, 1 - (Math.min(luma(ink.main), luma(ink.quiet)) - APART) / Math.max(0.05, glare(p) + p.busy * 0.35))));
 /** Can it be read there? */
-export const reads = (ink: Ink, p: Place): boolean => (ink.dark ? p.light - Math.max(luma(ink.main), luma(ink.quiet)) > APART * 0.9 && p.light > 0.5 : Math.min(luma(ink.main), luma(ink.quiet)) - p.light * (1 - MOST) > APART * 0.8 && p.light < 0.74);
+export const reads = (ink: Ink, p: Place): boolean => (ink.dark ? p.light - Math.max(luma(ink.main), luma(ink.quiet)) > APART * 0.9 && p.light > 0.5 : Math.min(luma(ink.main), luma(ink.quiet)) - glare(p) * (1 - MOST) > APART * 0.8 && p.light < 0.74);
 
 export function mix(p: Place, paint: Paint, duo: boolean, before: Ink | null): Ink {
   // The same colour for as long as it can be read: a song doesn't change its mind with every line.
@@ -31,10 +33,12 @@ export function mix(p: Place, paint: Paint, duo: boolean, before: Ink | null): I
   const own = p.palette.find((c) => c.much > 0.012 && !(us > 0.22 && far(c.h, uh) < 40));
   if (paint === 'bone' || !own) return { main: bone, quiet: bone, dark, paint: 'bone' };
   if (paint === 'glow' && !dark) {
-    const main = hsl(own.h, 0.96, 0.76);
+    // Blue light is dark light: it is made paler until it can be read.
+    let l = 0.76; while (l < 0.9 && luma(hsl(own.h, 0.96, l)) - glare(p) * (1 - MOST) < APART * 0.95) l += 0.02;
+    const main = hsl(own.h, 0.96, l);
     return { main, quiet: duo ? bone : main, dark, paint };
   }
-  const under = dark ? p.light : p.light * (1 - MOST);
+  const under = dark ? p.light : glare(p) * (1 - MOST);
   let main: RGB | null = null;
   for (let l = dark ? 0.4 : 0.54; dark ? l > 0.12 : l < 0.86; l += dark ? -0.02 : 0.02) { const c = hsl(own.h, dark ? 0.9 : 0.95, l); if (dark ? p.light - luma(c) > APART : luma(c) - under > APART * (p.light < 0.12 ? 0.55 : p.light < 0.35 ? 0.8 : 1.05)) { main = c; break; } }
   if (!main) return { main: bone, quiet: bone, dark, paint: 'bone' };

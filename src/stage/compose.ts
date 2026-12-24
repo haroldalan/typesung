@@ -106,7 +106,7 @@ export function onFace(s: Shot, boxes: Rect[], grow = 0): number {
   return most;
 }
 /** The same for the heads told from outlines, which may be a raised hand. */
-function onHead(s: Shot, boxes: Rect[]): number {
+export function onHead(s: Shot, boxes: Rect[]): number {
   let most = 0;
   for (const f of s.heads ?? []) {
     if (f.h < 0.05) continue;

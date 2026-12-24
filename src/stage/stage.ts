@@ -6,7 +6,7 @@ import { Eyes, type Face } from './eyes';
 import { Looker } from './matte';
 import { cards, LEAD, type Card } from './cards';
 import { drift, enter, leave, leaving, REST, type Part as Place, type Pose } from './choreo';
-import { compose, inkOf, judge, onFace, type Put, type Rect, type Setting, type Shot, type Type, type Want } from './compose';
+import { compose, inkOf, judge, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Type, type Want } from './compose';
 import { direct, seeded, units } from './director';
 import { VOICES, type VoiceName } from './fonts';
 import { dimmed, mix, reads, type Ink, type Place as Under, type RGB } from './ink';
@@ -349,7 +349,12 @@ export class Stage {
     s.ink = this.lastInk = mix(this.under(s), s.kit.paint, s.kit.duo, this.lastInk);
   }
   /** What a card stands on. */
-  private under(s: Scene): Under { const at = this.inPicture(s.box.x, s.box.y, s.box.w, s.box.h), e = this.eyes; return { light: e.over(e.light, ...at), colour: e.colour(...at), busy: e.busy(...at), palette: e.palette() }; }
+  private under(s: Scene): Under {
+    const at = this.inPicture(s.box.x, s.box.y, s.box.w, s.box.h), e = this.eyes;
+    // Behind somebody, what is bright there may be them.
+    const peak = s.behind || !s.set ? 0 : Math.max(...s.set.puts.map((p, i) => { const b = inkOf(s.words[i].type!, p); return e.over(e.light, ...this.inPicture(b.x, b.y, b.w, b.h)); }));
+    return { light: e.over(e.light, ...at), peak, colour: e.colour(...at), busy: e.busy(...at), palette: e.palette() };
+  }
 
   /** The card is up: what may still happen to it. On a cut it is set anew where it would hide a face or be hidden; within a shot, only for good reason. */
   private keep(s: Scene, slot: Slot, t: number, dt: number, cut: boolean) {
@@ -361,6 +366,8 @@ export class Stage {
       const at = this.carry(s, slot), puts = s.set!.puts.map((p) => { const [x, y] = at(p.x, p.y); return { x, y, k: p.k }; });
       const j = judge(view, want, puts, { front: !s.behind }), boxes = puts.map((p, i) => inkOf(want.words[i], p)), face = s.behind ? 0 : onFace(view, boxes);
       this.stats.face = Math.round(face * 100);
+      // Somebody has walked into words that stood free: the words let them by in front.
+      if (!s.behind && want.mayHide && s.set!.how !== 'foot' && (face > 0.02 || onHead(view, boxes) > 0.15) && judge(view, want, puts).behind) { s.behind = true; s.bad = 0; }
       // In a new shot it is set anew for less than it is within one.
       const fresh = cut || this.last - this.cutShown < 0.2;
       const bad = s.behind ? !want.mayHide || j.lost > (fresh ? 0.24 : 0.3) || j.worst > (fresh ? 0.36 : 0.46) : face > (fresh ? 0.03 : 0.08);

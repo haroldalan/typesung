@@ -25,3 +25,10 @@ describe('mix', () => {
     expect(mix(place(0.45, 0.15), 'tint', false, dark).dark).toBe(false);
   });
 });
+describe('one bright spot', () => {
+  const place = { light: 0.25, colour: [0.25, 0.25, 0.25] as [number, number, number], busy: 0.05, palette: [{ h: 240, much: 0.1 }] };
+  it('under one word is reckoned with: paler ink, and more taken from the light', () => {
+    const a = mix(place, 'glow', true, null), b = mix({ ...place, peak: 0.75 }, 'glow', true, null);
+    expect(luma(b.main)).toBeGreaterThan(luma(a.main)); expect(dimmed(b, { ...place, peak: 0.75 })).toBeGreaterThan(dimmed(a, place)); expect(b.dark).toBe(false);
+  });
+});
