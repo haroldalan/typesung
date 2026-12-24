@@ -749,7 +749,16 @@ export class Stage {
   }
   get quiet() { return this.eyes.quiet; }
   get moving() { return this.eyes.moving; }
+  /** Where every word is that can be read now, in parts of the picture; the size its letters are set at, in parts of the frame; and how far it is behind people. For the test bench. */
+  private standing() {
+    const slot = this.shown < 0 ? null : this.ring[this.shown]; if (!slot) return null;
+    const t = this.now(slot), three = (x: number) => +x.toFixed(3), words = [...this.scenes.values()].filter((s) => s.set && t >= s.card.in && t < s.card.out).flatMap((s) => {
+      const at = this.carry(s, slot), kinds = this.wants(s).words;
+      return s.words.flatMap((w, i) => { if (t < w.at + 0.2 || !s.set!.puts[i]) return []; const b = inkOf(kinds[i], s.set!.puts[i]), [x, y] = at(b.x, b.y), [X, Y] = at(b.x + b.w, b.y + b.h); return [[`${s.card.id}.${i}`, ...this.inPicture(Math.min(x, X), Math.min(y, Y), Math.abs(X - x), Math.abs(Y - y)).map(three), three((w.e * s.set!.puts[i].k) / this.H), three(s.depth)]]; });
+    });
+    return { film: three(slot.time), words };
+  }
   /** For the test bench. */
-  peek() { const c = this.cam; return { ...this.stats, t: this.shown < 0 ? 0 : this.now(this.ring[this.shown]), kit: `${this.kit.name} ${this.kit.paint}${this.kit.duo ? ' duo' : ''}`, cards: this.deck.length, cam: [c.x, c.y, c.s, c.r].map((x) => +x.toFixed(3)), people: this.eyes.people, sure: this.eyes.sure, bars: this.eyes.bars, hue: this.eyes.hue.map((x) => +x.toFixed(2)), quiet: +this.eyes.quiet.toFixed(1), moving: +this.eyes.moving.toFixed(1), pulse: this.ears.pulse, level: this.ears.level }; }
+  peek() { const c = this.cam; return { ...this.stats, standing: this.standing(), t: this.shown < 0 ? 0 : this.now(this.ring[this.shown]), kit: `${this.kit.name} ${this.kit.paint}${this.kit.duo ? ' duo' : ''}`, cards: this.deck.length, cam: [c.x, c.y, c.s, c.r].map((x) => +x.toFixed(3)), people: this.eyes.people, sure: this.eyes.sure, bars: this.eyes.bars, hue: this.eyes.hue.map((x) => +x.toFixed(2)), quiet: +this.eyes.quiet.toFixed(1), moving: +this.eyes.moving.toFixed(1), pulse: this.ears.pulse, level: this.ears.level }; }
 }
 export type { VoiceName };
