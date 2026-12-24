@@ -31,6 +31,18 @@ describe('compose', () => {
     for (const s of Object.values(shots)) for (const b of boxes(a, compose(s, a))) { expect(b.y).toBeGreaterThanOrEqual(130); expect(b.y + b.h).toBeLessThanOrEqual(770); }
   });
 });
+describe('a line on both sides of somebody', () => {
+  it('goes on to the right where it ended on the left', () => {
+    let seen = 0;
+    for (const shot of Object.values(shots)) for (const n of [2, 3, 4, 5, 6]) {
+      const a = want({ words: Array.from({ length: n }, (_, i) => word(3 + (i % 3))) }), set = compose(shot, a);
+      if (set.how !== 'flank') continue;
+      seen++; const k = set.parts[0].to;
+      expect(Math.abs(set.puts[k - 1].y - set.puts[k].y)).toBeLessThan(1);
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+});
 describe('stack', () => {
   it('fills its box and stays in it', () => { const s = stack([word(4), word(7), word(3)], 800, 500, 400, { lead: 0.15, hang: false, align: 'left', step: false })!; expect(s.w).toBeLessThanOrEqual(801); expect(s.h).toBeLessThanOrEqual(501); expect(Math.max(s.w / 800, s.h / 500)).toBeGreaterThan(0.95); });
 });

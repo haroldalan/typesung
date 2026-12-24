@@ -207,9 +207,10 @@ export function compose(s: Shot, a: Want): Setting {
       if (!A || !B) continue;
       const size = Math.min(A.size, B.size);
       A = stack(a.words.slice(0, k), lw, safe.h, size * Math.max(1, ...a.words.slice(0, k).map((t) => t.rel * 0.72)), { ...opts, align: 'right' })!; B = stack(a.words.slice(k), rw, safe.h, size * Math.max(1, ...a.words.slice(k).map((t) => t.rel * 0.72)), { ...opts, align: 'left' })!;
-      // Read across: both sides stand on one line.
-      const la = A.puts[A.puts.length - 1].y, lb = B.puts[0].y, drop = A.rows === 1 && B.rows === 1 ? la - lb : (A.h - B.h) / 2;
+      // Read across: the right side begins on the line the left one ends on, however many rows they have.
+      const la = A.puts[A.puts.length - 1].y, lb = B.puts[0].y, drop = la - lb;
       const top = Math.min(0, drop), high = Math.max(A.h, B.h + drop) - top;
+      if (high + a.beneath > safe.h) continue;
       for (const [mi, mid] of heights.entries()) {
         const y = Math.max(safe.y, Math.min(safe.y + safe.h - high, f.y + mid * f.h - (high + a.beneath) / 2)) - top, ax = l.to + reach - A.w, bx = r.from - reach;
         add([...move(A.puts, ax, y), ...move(B.puts, bx, y + drop)], [{ x: ax, y, w: A.w, h: A.h, from: 0, to: k, align: 'right' }, { x: bx, y: y + drop, w: B.w, h: B.h, from: k, to: a.words.length, align: 'left' }],
