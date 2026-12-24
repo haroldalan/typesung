@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amiss, compose, inkOf, onFace, remedy, stack, type Rect, type Shot, type Standing, type Type, type Want } from '../src/stage/compose';
+import { amiss, compose, inkOf, loose, onFace, remedy, stack, type Rect, type Shot, type Standing, type Type, type Want } from '../src/stage/compose';
 import { alike, anotherShot, dropped, each, grid, headsOf, lifting, looksAt, nearer, whose, type Grid } from '../src/stage/grid';
 
 const W = 1600, H = 900;
@@ -103,6 +103,12 @@ describe('what the finders of people are shown', () => {
     expect([0, 1, 2, 3, 4, 5, 6, 7].map((t) => whose(t, 2))).toEqual([2, 3, 0, 1, 2, 0, 1, 3]);
   });
   it('counts a face seen in both once', () => { expect(each([{ x: 0.4, y: 0.2, w: 0.1, h: 0.2 }, { x: 0.41, y: 0.2, w: 0.11, h: 0.21 }, { x: 0.7, y: 0.2, w: 0.1, h: 0.2 }])).toHaveLength(2); });
+});
+
+describe('a line parted round somebody', () => {
+  const boxes: Rect[] = [{ x: 200, y: 300, w: 400, h: 120 }, { x: 1000, y: 300, w: 400, h: 120 }];
+  it('is two loose ends once they have gone', () => { expect(loose(shot([[0.4, 0.6, 0.1]]), boxes, 1)).toBe(false); expect(loose(shot([]), boxes, 1)).toBe(true); });
+  it('is whole when it was never parted', () => { expect(loose(shot([]), boxes, 2)).toBe(false); });
 });
 
 describe('a face the outline has missed', () => {

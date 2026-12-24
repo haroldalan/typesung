@@ -159,6 +159,12 @@ export function amiss(s: Standing, fresh: boolean): boolean {
   if (s.behind) return s.lost > (fresh ? 0.24 : 0.3) || s.worst > (fresh ? 0.36 : 0.46) || s.bare > (fresh ? 0.03 : 0.08) || (!s.mayHide && (s.face > (fresh ? 0.03 : 0.08) || (fresh && s.head > 0.15)));
   return s.face > (fresh ? 0.03 : 0.08) || s.body > s.stood + (fresh ? 0.12 : 0.3);
 }
+/** A line parted round somebody, before word `at`, with nobody there any more: two loose ends. */
+export function loose(s: Shot, boxes: Rect[], at: number): boolean {
+  if (at < 1 || at >= boxes.length) return false;
+  const a = union(boxes.slice(0, at)), b = union(boxes.slice(at)), x = a.x + a.w, y = Math.min(a.y, b.y), gap = { x, y, w: b.x - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+  return gap.w > 0 && onBody(s, [gap]) < 0.12 && onFace(s, [gap]) < 0.1;
+}
 /** What is done about it within a shot, after so many seconds of it. A line that jumps is worse than a word hidden for a moment by somebody passing:
  *  it waits; then steps in front of them, once, if it is not a face it would cover; and moves only if that can't be done. */
 export function remedy(s: Standing, bad: number, moves: number, left: number, stepped: boolean): 'stay' | 'front' | 'move' {
