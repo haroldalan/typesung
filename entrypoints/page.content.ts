@@ -1,7 +1,9 @@
 // Runs in YouTube's own JavaScript world: reads what the player knows and asks it for its captions.
-// It changes nothing and sends nothing anywhere; answers go to our content script only.
+// It changes nothing. Answers go to our content script only. One thing it asks a site for: how the video lines up
+// with its song, which YouTube Music tells only to a listener who is signed in, so it is asked from here, as them.
 import { TAG, type Ask } from '../src/shared/wire';
 import type { Caption, VideoInfo } from '../src/shared/video';
+import { alignIn, type Align } from '../src/shared/align';
 
 export default defineContentScript({
   matches: ['https://www.youtube.com/*'],
@@ -67,10 +69,32 @@ export default defineContentScript({
       }
     }
 
+    /**
+     * As YouTube's own page asks: signed with the sign-in this page already holds. It goes to YouTube, where it came from,
+     * and nowhere else: neither it nor the signature is passed on, kept or logged. Signed out, nothing is asked.
+     */
+    async function align(): Promise<{ how: string; align: Align | null }> {
+      const id = info()?.id, cfg = (k: string) => (window as any).ytcfg?.get?.(k);
+      const held = document.cookie.match(/(?:^|; )(?:SAPISID|__Secure-3PAPISID)=([^;]+)/)?.[1];
+      if (!id || !cfg('LOGGED_IN') || !held) return { how: 'signed out', align: null };
+      try {
+        const at = Math.floor(Date.now() / 1000), sum = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(`${at} ${held} ${location.origin}`));
+        const sign = [...new Uint8Array(sum)].map((b) => b.toString(16).padStart(2, '0')).join(''), page = cfg('DELEGATED_SESSION_ID');
+        const r = await fetch('/youtubei/v1/next?prettyPrint=false', {
+          method: 'POST', credentials: 'same-origin', signal: AbortSignal.timeout(4000),
+          headers: { 'content-type': 'application/json', authorization: `SAPISIDHASH ${at}_${sign}`, 'x-origin': location.origin, 'x-goog-authuser': String(cfg('SESSION_INDEX') ?? 0), ...(page ? { 'x-goog-pageid': String(page) } : {}) },
+          body: JSON.stringify({ context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20251103.01.00', hl: 'en' } }, videoId: id, playlistId: `RDAMVM${id}`, isAudioOnly: false, enablePersistentPlaylistPanel: true, tunerSettingValue: 'AUTOMIX_SETTING_NORMAL' }),
+        });
+        if (!r.ok) return { how: `refused ${r.status}`, align: null };
+        const j = await r.json(), found = alignIn(j, id);
+        return { how: found ? 'found' : JSON.stringify(j).includes('playlistPanelVideoWrapperRenderer') ? 'none for this video' : 'none given', align: found };
+      } catch (e) { return { how: `failed: ${(e as Error)?.name}`, align: null }; }
+    }
+
     addEventListener('message', async (e) => {
       const m = e.data as Ask;
       if (e.source !== window || m?.tag !== TAG || m.dir !== 'ask') return;
-      const data = m.what === 'info' ? info() : m.what === 'captions' ? await captions(m.data) : null;
+      const data = m.what === 'info' ? info() : m.what === 'captions' ? await captions(m.data) : m.what === 'align' ? await align() : null;
       postMessage({ tag: TAG, dir: 'reply', id: m.id, data }, location.origin);
     });
   },

@@ -57,7 +57,7 @@ export function timedIn(json: unknown): Timed | null {
   // A note sign alone is a pause: an empty line says so.
   return { lines: rows.map((l) => ({ start: Number(l.cueRange.startTimeMilliseconds ?? 0) / 1000, text: String(l.lyricLine ?? '').replace(/[\u2669-\u266f]/g, '').trim() })), from };
 }
-async function timed(id: string): Promise<Timed | null> {
+export async function timed(id: string): Promise<Timed | null> {
   const next = await call('next', 'android', { videoId: id });
   const tab = (first(next, 'tabs') ?? []).find((t: any) => /lyrics/i.test(t.tabRenderer?.title ?? ''));
   const browseId = first(tab, 'browseId');

@@ -12,8 +12,11 @@ import { units } from '../stage/director';
 import type { Look, Song } from '../stage/types';
 import { DIARY, note } from '../shared/diary';
 import { Controls } from './controls';
-import { DEFAULTS, load, nudgeOf, oursOn, refusedOf, save, saveNudge, saveOurs, saveRefused, saveSure, sureOf, type Settings } from './settings';
+import { DEFAULTS, handOf, load, nudgeOf, oursOn, paintedOn, refusedOf, save, saveHand, saveNudge, saveOurs, savePainted, saveRefused, saveSure, sureOf, type Settings } from './settings';
 import type { FromPopup, Status } from '../shared/status';
+import type { Align } from '../shared/align';
+import { laid, shiftAt } from '../shared/byhand';
+import { IN_THE_SCENE, Watch } from '../stage/painted';
 
 /** What would lie over the words goes while they are up. YouTube's layout is the listener's: nothing here moves or sizes anything. */
 const PAGE_CSS = `
@@ -24,7 +27,7 @@ const AGAIN = [6, 20, 60];
 const lookUp = (q: Question): Promise<Answer & { kept?: boolean }> => chrome.runtime.sendMessage({ type: 'find', ...q });
 
 let n = 0;
-function ask<T>(what: 'info' | 'captions', data?: unknown): Promise<T | null> {
+function ask<T>(what: 'info' | 'captions' | 'align', data?: unknown): Promise<T | null> {
   const id = ++n;
   return new Promise((resolve) => {
     const stop = setTimeout(() => { removeEventListener('message', on); resolve(null); }, 6000);
@@ -47,6 +50,9 @@ export class Session {
   private settings: Settings = DEFAULTS;
   private info: VideoInfo | null = null;
   private found: Found | null = null;
+  /** The song's lyrics, timed to another cut: the listener can say where it begins. */
+  private nearly: Found | null = null;
+  private watch: Watch | null = null;
   private why: string | null = null;
   /** A site didn't answer, so "none" is not the last word. */
   private unsure = false;
@@ -62,8 +68,8 @@ export class Session {
   private run = 0;
   private player: HTMLElement | null = null;
   private watchAd: MutationObserver | null = null;
-  private controls = new Controls({ set: (p) => this.set(p), nudge: (d) => this.setNudge(d), refuse: () => void this.refuse(), undo: () => void this.undo(), search: () => void this.search(++this.run, { fresh: true }), ours: (on) => void this.showOurs(on) },
-    () => ({ settings: this.settings, found: this.found, nudge: this.nudge, why: this.why, unsure: this.unsure, searching: this.searching, refused: this.refused.length, look: this.look(), written: this.written, ours: this.ours }));
+  private controls = new Controls({ set: (p) => this.set(p), nudge: (d) => this.setNudge(d), refuse: () => void this.refuse(), undo: () => void this.undo(), search: () => void this.search(++this.run, { fresh: true }), ours: (on) => void this.showOurs(on), theirs: () => this.itHasItsOwn(), begin: (line) => void this.begin(line), redo: () => void this.redo() },
+    () => ({ settings: this.settings, found: this.found, nudge: this.nudge, why: this.why, unsure: this.unsure, searching: this.searching, refused: this.refused.length, look: this.look(), written: this.written, ours: this.ours, nearly: this.nearly }));
   private guessedStill = false;
 
   async start() {
@@ -73,7 +79,7 @@ export class Session {
     document.addEventListener('yt-navigate-finish', () => void this.arrive());
     // The next video of a playlist, or a premiere starting: the player says so with new media.
     document.addEventListener('loadedmetadata', () => void this.arrive(), true);
-    chrome.storage.onChanged.addListener((c, area) => { if (area === 'sync' && c.settings) { this.settings = { ...DEFAULTS, ...(c.settings.newValue as object) }; this.switched(); } });
+    chrome.storage.onChanged.addListener((c, area) => { if (area === 'sync' && c.settings) { const { exact } = this.settings; this.settings = { ...DEFAULTS, ...(c.settings.newValue as object) }; this.switched(); if (exact !== this.settings.exact && this.settings.on && this.info) void this.search(++this.run, { again: true }); } });
     chrome.runtime.onMessage.addListener((m: FromPopup, _s, reply) => {
       if (m?.type === 'status') reply(this.status());
       else if (m?.type === 'sure') void this.itIsASong();
@@ -83,6 +89,7 @@ export class Session {
     // The toolbar button opens the popup on this tab (src/background/toolbar.ts).
     void chrome.runtime.sendMessage({ type: 'here' }).catch(() => {});
     setInterval(() => this.lookAtPicture(), 700);
+    setInterval(() => this.lookForWords(), 150);
     if (DIARY) this.keepDiary();
     if (import.meta.env.MODE === 'devkit') setInterval(() => { const shift = Number(document.documentElement.dataset.lvShift ?? 0); if (this.stage && shift) this.stage.offset = -shift; document.documentElement.dataset.lvPeek = JSON.stringify(this.peek()); }, 200);
     void this.arrive();
@@ -103,9 +110,9 @@ export class Session {
       await new Promise((r) => setTimeout(r, 250));
     }
     if (!info || run !== this.run) return;
-    const [nudge, refused, sure, ours] = await Promise.all([nudgeOf(id), refusedOf(id), sureOf(id), oursOn(id)]);
+    const [nudge, refused, sure, ours, painted] = await Promise.all([nudgeOf(id), refusedOf(id), sureOf(id), oursOn(id), paintedOn(id)]);
     if (run !== this.run) return;
-    this.info = info; this.nudge = nudge; this.refused = refused; this.sure = sure; this.ours = ours; this.written = readTitle(info.title, info.author).written;
+    this.info = info; this.nudge = nudge; this.refused = refused; this.sure = sure; this.ours = ours; this.written = readTitle(info.title, info.author).written || painted || IN_THE_SCENE.has(id);
     this.player = document.getElementById('movie_player');
     // Switched off, nobody is asked about anything: only the button is there, to switch it on again.
     this.button();
@@ -135,10 +142,18 @@ export class Session {
       this.offer(); return;
     }
     this.searching = true; this.controls.refresh();
-    const q: Question = { info, refused: this.refused, sure: this.sure, ...how };
+    let q: Question = { info, refused: this.refused, sure: this.sure, ...(this.settings.exact ? { align: 'ask' as const } : {}), ...how };
     let answer: Answer & { kept?: boolean };
     try {
       answer = await lookUp(q);
+      if (run === this.run && 'needsAlign' in answer) {
+        const said = await ask<{ how: string; align: Align | null }>('align');
+        if (run !== this.run) return;
+        note('align', { video: info.id, how: said?.how ?? 'no answer', align: said?.align ?? null });
+        // The sites were asked a moment ago: not again for this.
+        q = { ...q, fresh: false, again: how.again || how.fresh, align: said?.align ?? null };
+        answer = await lookUp(q);
+      }
       if (run === this.run && 'needsCaptions' in answer) {
         const pick = pickTrack(info.captions, info.title + info.author);
         // During an ad the player holds the ad's captions, not the song's.
@@ -158,6 +173,8 @@ export class Session {
     this.searching = false;
     this.unsure = 'unsure' in answer && !!answer.unsure;
     if ('found' in answer) { this.found = answer.found; this.why = null; } else { this.found = null; this.why = 'none' in answer ? answer.none : 'no lyrics found'; }
+    this.nearly = 'none' in answer ? answer.offer ?? null : null;
+    if (this.nearly) { const by = await handOf(info.id); if (run !== this.run) return; if (by !== null) { this.found = laid(this.nearly, by); this.why = null; } }
     note('answer', { video: info.id, title: info.title, by: info.author, found: this.found && { title: this.found.title, artist: this.found.artist, fit: this.found.fit, from: this.found.credit?.name ?? 'captions', lines: this.found.lines.length }, why: this.why, unsure: this.unsure, kept: !!answer.kept, tries });
     if (this.found && this.player) {
       this.watchAd?.disconnect();
@@ -167,7 +184,7 @@ export class Session {
     this.apply();
     if (this.found) { if (this.found.fit === 'length' && !answer.kept) void this.check(run, info); return; }
     // The song goes on meanwhile: found late, its words come up in the middle of it.
-    if (this.unsure && tries < AGAIN.length) { await new Promise((r) => setTimeout(r, AGAIN[tries] * 1000)); if (run === this.run && this.settings.on) await this.search(run, how.again ? { again: true } : {}, tries + 1); }
+    if (this.unsure && tries < AGAIN.length) { await new Promise((r) => setTimeout(r, AGAIN[tries] * 1000)); if (run === this.run && this.settings.on && !this.found) await this.search(run, how.again ? { again: true } : {}, tries + 1); }
   }
 
   /** Not this song's words: they go at once, and never come back for this video; other words that fit may. */
@@ -175,21 +192,50 @@ export class Session {
     if (!this.info || !this.found) return;
     note('refused', { video: this.info.id });
     this.refused = [...this.refused, marksOf(this.found.lines)];
+    void saveHand(this.info.id, null);
     await this.searchAnew();
   }
   private async undo() { if (this.info && this.refused.length) { this.refused = this.refused.slice(0, -1); await this.searchAnew(); } }
   /** For the popup. */
   private status(): Status {
     const f = this.found;
-    return { video: location.pathname === '/watch', known: !!this.info, song: this.asksHere(), searching: this.searching, found: f && { title: f.title, artist: f.artist, from: f.credit?.name ?? null }, none: !!this.why, unsure: this.unsure, refused: !!this.refused.length, own: this.written && !this.ours };
+    return { video: location.pathname === '/watch', known: !!this.info, song: this.asksHere(), searching: this.searching, found: f && { title: f.title, artist: f.artist, from: f.credit?.name ?? null }, none: !!this.why, nearly: !!this.nearly && !this.found, unsure: this.unsure, refused: !!this.refused.length, own: this.written && !this.ours };
   }
+  /** Pressed as `line` was heard: the words go up from there, and do so again the next time. */
+  private async begin(line: number) {
+    const v = this.player?.querySelector('video');
+    if (!this.info || !this.nearly || !v || this.ad()) return;
+    const by = shiftAt(this.nearly, line, v.currentTime);
+    note('begun', { video: this.info.id, line, by });
+    void saveHand(this.info.id, by); this.setNudge(-this.nudge);
+    this.found = laid(this.nearly, by); this.why = null; this.unsure = false;
+    this.watchAd?.disconnect(); this.watchAd = new MutationObserver(() => this.apply()); this.watchAd.observe(this.player!, { attributes: true, attributeFilter: ['class'] });
+    this.lower(); this.apply();
+  }
+  private async redo() { if (!this.info || !this.nearly) return; await saveHand(this.info.id, null); this.found = null; this.why = 'no copy fits this video'; this.apply(); }
+
+  /** The film has the lyrics in it: ours step aside, now and the next time. */
+  private itHasItsOwn() {
+    if (!this.info || this.written) return;
+    note('its own words', { video: this.info.id });
+    this.run++; this.written = true; this.ours = false; this.found = null; this.nearly = null; this.why = null; this.unsure = false; this.searching = false; this.watchAd?.disconnect();
+    void savePainted(this.info.id); void saveOurs(this.info.id, false);
+    this.apply();
+  }
+  private lookForWords() {
+    const v = this.player?.querySelector('video');
+    if (!this.stage || !this.found || !v || v.paused || v.readyState < 3 || document.hidden || this.written || this.ours || this.ad()) return;
+    this.watch ??= new Watch(this.found.lines);
+    try { if (this.watch.look(v, v.currentTime - this.nudge)) this.itHasItsOwn(); } catch { /* no picture to read */ }
+  }
+
   /** Our words on a lyric video, or its own again. */
   private async showOurs(on: boolean) {
     if (!this.info || !this.written || this.ours === on) return;
     this.ours = on; void saveOurs(this.info.id, on);
     const run = ++this.run;
     if (on) { this.offered = false; this.controls.refresh(); await this.search(run); return; }
-    this.found = null; this.why = null; this.unsure = false; this.searching = false; this.watchAd?.disconnect(); this.apply();
+    this.found = null; this.nearly = null; this.why = null; this.unsure = false; this.searching = false; this.watchAd?.disconnect(); this.apply();
   }
   private async itIsASong() {
     if (!this.info || this.sure) return;
@@ -199,7 +245,7 @@ export class Session {
   }
   private async searchAnew() {
     const run = ++this.run;
-    this.found = null; this.why = null; this.searching = true; this.lower(); this.controls.refresh();
+    this.found = null; this.nearly = null; this.why = null; this.searching = true; this.lower(); this.controls.refresh();
     await saveRefused(this.info!.id, this.refused);
     if (run === this.run) await this.search(run, { again: true });
   }
@@ -214,7 +260,7 @@ export class Session {
     if (!own?.length || run !== this.run) return;
     const answer = await lookUp({ check: true, info, refused: this.refused, sure: this.sure, captions: { own, auto: pick.track.auto, sung: true, lang: pick.track.lang } });
     if (run !== this.run || !('found' in answer) || answer.found.fit !== 'captions') return;
-    this.found = answer.found;
+    this.found = answer.found; this.watch = null;
     if (this.stage) this.stage.setSong({ ...this.stage.song, lines: answer.found.lines });
   }
 
@@ -258,7 +304,7 @@ export class Session {
       document.documentElement.classList.add('lv-live');
     } catch (e) { console.warn('[lyric video] the stage could not start:', e); note('the stage could not start', { error: String((e as Error)?.stack ?? e) }); this.stage = null; } finally { this.raising = false; }
   }
-  private lower() { document.documentElement.classList.remove('lv-live'); const s = this.stage; this.stage = null; void s?.leave(); }
+  private lower() { document.documentElement.classList.remove('lv-live'); const s = this.stage; this.stage = null; this.watch = null; void s?.leave(); }
 
   /** A "video" that never moves is a cover: it gets a scene of its own. */
   private lookAtPicture() {
@@ -274,7 +320,7 @@ export class Session {
   private switched() { this.apply(); if (this.settings.on && this.info && !this.found && (!this.why || this.unsure) && !this.searching) void this.search(++this.run); }
   private setNudge(d: number) { if (!this.info) return; this.nudge = Math.round((this.nudge + d) * 10) / 10; void saveNudge(this.info.id, this.nudge); if (this.stage) this.stage.offset = this.nudge; this.controls.refresh(); }
   private leavePage() { this.controls.close(); }
-  private clear() { this.watchAd?.disconnect(); this.offered = false; this.lower(); this.found = null; this.why = null; this.info = null; this.unsure = false; this.searching = false; this.refused = []; this.sure = false; this.written = false; this.ours = false; this.controls.unmount(); }
+  private clear() { this.watchAd?.disconnect(); this.offered = false; this.lower(); this.found = null; this.nearly = null; this.why = null; this.info = null; this.unsure = false; this.searching = false; this.refused = []; this.sure = false; this.written = false; this.ours = false; this.controls.unmount(); }
   /** Test build: the state of things whenever it changes, and how smoothly it runs. */
   private keepDiary() {
     addEventListener('error', (e) => { if (/extension/.test(e.filename + (e.error?.stack ?? ''))) note('error', { error: String(e.error?.stack ?? e.message) }); });

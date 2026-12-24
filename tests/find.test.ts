@@ -142,6 +142,12 @@ describe('looking a song up', () => {
     expect(await find(v(), { ...caps, unread: true })).toMatchObject({ none: 'no copy fits this video', unsure: true });
     expect(await find(v(), caps)).not.toHaveProperty('unsure');
   });
+  it('offers the lyrics of another cut where nothing says how the video lines up with it, and not for another performance', async () => {
+    sites(async () => none(), async () => none(), music(theirs, { clock: '3:40' }));
+    const a: any = await find(info(), null); expect(a.none).toBe('no copy fits this video'); expect(a.offer).toMatchObject({ fit: 'hand', title: 'Paper Lanterns' }); expect(a.offer.lines).toHaveLength(12); expect(a.offer.lines[0].start).toBe(9);
+    expect(await find({ ...info(), title: 'The Test Pattern - Paper Lanterns (Live)' }, null)).not.toHaveProperty('offer');
+    const { marks } = { marks: marksOf(theirs.map((text) => ({ text }))) }; expect(await find(info(), null, { refused: [marks] })).not.toHaveProperty('offer');
+  });
   it('offers other words, not another copy of the ones refused', async () => {
     const copy = (words: string, duration: number) => ({ trackName: 'Paper Lanterns', artistName: 'The Test Pattern', duration, syncedLyrics: lrc.replaceAll('paper lantern', words) });
     const all = [copy('paper lantern', 200), copy('Paper Lantern!', 201), copy('silver morning', 200)];

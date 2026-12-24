@@ -1,9 +1,9 @@
 import type { Look } from '../stage/types';
 import type { Main } from '../stage/mainline';
 import type { Marks } from '../shared/refused';
-export interface Settings { on: boolean; /** The listener was told what is sent to find lyrics, and said yes. Until then nothing is. */ agreed: boolean; look: 'auto' | Look; /** Which writing of a line in another script is large. */ main: Main; /** The other one, small beneath it. */ readings: boolean }
+export interface Settings { on: boolean; /** The listener was told what is sent to find lyrics, and said yes. Until then nothing is. */ agreed: boolean; look: 'auto' | Look; /** Which writing of a line in another script is large. */ main: Main; /** The other one, small beneath it. */ readings: boolean; /** Ask YouTube Music, with the listener's sign-in, how a video lines up with its song. */ exact: boolean }
 /** The test build has said yes already: its tools have nobody to press the button. */
-export const DEFAULTS: Settings = { on: true, agreed: import.meta.env.MODE === 'devkit', look: 'auto', main: 'original', readings: true };
+export const DEFAULTS: Settings = { on: true, agreed: import.meta.env.MODE === 'devkit', look: 'auto', main: 'original', readings: true, exact: true };
 export async function load(): Promise<Settings> { return { ...DEFAULTS, ...((await chrome.storage.sync.get('settings')).settings ?? {}) }; }
 export const save = (s: Settings) => chrome.storage.sync.set({ settings: s });
 export async function nudgeOf(id: string): Promise<number> { return ((await chrome.storage.local.get(`nudge:${id}`))[`nudge:${id}`] as number) ?? 0; }
@@ -14,6 +14,12 @@ export const saveRefused = (id: string, v: Marks[]) => (v.length ? chrome.storag
 /** Lyric videos the listener wants our words on all the same. */
 export async function oursOn(id: string): Promise<boolean> { return !!(await chrome.storage.local.get(`ours:${id}`))[`ours:${id}`]; }
 export const saveOurs = (id: string, on: boolean) => (on ? chrome.storage.local.set({ [`ours:${id}`]: true }) : chrome.storage.local.remove(`ours:${id}`));
+/** Videos with their lyrics in the picture: seen there, or the listener said so. */
+export async function paintedOn(id: string): Promise<boolean> { return !!(await chrome.storage.local.get(`painted:${id}`))[`painted:${id}`]; }
+export const savePainted = (id: string) => chrome.storage.local.set({ [`painted:${id}`]: true });
+/** How far the video runs behind the song, s, where the listener said where it begins. */
+export async function handOf(id: string): Promise<number | null> { return ((await chrome.storage.local.get(`hand:${id}`))[`hand:${id}`] as number) ?? null; }
+export const saveHand = (id: string, v: number | null) => (v !== null ? chrome.storage.local.set({ [`hand:${id}`]: v }) : chrome.storage.local.remove(`hand:${id}`));
 /** Videos the listener said are songs, though they don't look like one. */
 export async function sureOf(id: string): Promise<boolean> { return !!(await chrome.storage.local.get(`song:${id}`))[`song:${id}`]; }
 export const saveSure = (id: string) => chrome.storage.local.set({ [`song:${id}`]: true });

@@ -2,8 +2,8 @@
 import type { Settings } from './settings';
 import type { Found } from '../shared/video';
 
-export interface Actions { set(patch: Partial<Settings>): void; nudge(by: number): void; /** "Not this song's lyrics." */ refuse(): void; undo(): void; search(): void; /** Our words on a lyric video, or its own. */ ours(on: boolean): void }
-export interface View { settings: Settings; found: Found | null; nudge: number; why: string | null; unsure: boolean; searching: boolean; /** How many lyrics the listener has refused for this video. */ refused: number; look: string; /** A lyric video: the words are in the picture already. */ written: boolean; /** The listener wants ours on it all the same. */ ours: boolean }
+export interface Actions { set(patch: Partial<Settings>): void; nudge(by: number): void; /** "Not this song's lyrics." */ refuse(): void; undo(): void; search(): void; /** Our words on a lyric video, or its own. */ ours(on: boolean): void; /** "This video has its own lyrics." */ theirs(): void; /** This line is heard now. */ begin(line: number): void; redo(): void }
+export interface View { settings: Settings; found: Found | null; nudge: number; why: string | null; unsure: boolean; searching: boolean; /** How many lyrics the listener has refused for this video. */ refused: number; look: string; /** A lyric video: the words are in the picture already. */ written: boolean; /** The listener wants ours on it all the same. */ ours: boolean; /** Its lyrics, but not where it begins. */ nearly: Found | null }
 
 /** A singer with a line of words passing behind. */
 function icon(): SVGSVGElement {
@@ -25,6 +25,7 @@ button{all:unset;cursor:pointer;box-sizing:border-box}button:focus-visible{outli
 .c{padding:8px 16px 10px;color:rgba(255,255,255,.66);font-size:12px;font-weight:400}.c a{color:rgba(255,255,255,.9)}
 .t{text-decoration:underline;text-underline-offset:2px;color:rgba(255,255,255,.9)}.t:hover{color:#fff}.c .t+.t{margin-left:14px}.c div+div{margin-top:5px}
 .off .d{display:none}
+.q{display:flex;align-items:center;gap:8px;margin:7px 0 9px}.q span{flex:1;font-size:14px;font-weight:500;color:#fff;overflow-wrap:anywhere}.q button{flex:none;width:26px;height:26px;border-radius:50%;text-align:center;line-height:25px;background:rgba(255,255,255,.12);font-size:15px;color:#fff}.q button[disabled]{opacity:.3;cursor:default}
 .a{padding:12px 0 14px}.h{padding:2px 16px 0;font-size:15px}.a .c{font-size:13px;color:rgba(255,255,255,.8)}.bs{display:flex;gap:8px;padding:6px 16px 0}.b{padding:8px 16px;border-radius:18px;background:rgba(255,255,255,.14)}.b.y{background:#fff;color:#141416}`;
 
 export class Controls {
@@ -32,6 +33,8 @@ export class Controls {
   private host: HTMLElement | null = null;
   /** What the open panel shows. */
   private drawn: unknown[] = [];
+  /** The line the listener is to listen for. */
+  private line = 0;
   constructor(private act: Actions, private view: () => View) {
     addEventListener('pointerdown', (e) => { if (this.host && !e.composedPath().includes(this.host) && !(this.button && e.composedPath().includes(this.button))) this.close(); }, true);
     addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.host) { this.close(); this.button?.focus(); } }, true);
@@ -45,16 +48,17 @@ export class Controls {
     b.title = 'Lyric video'; b.setAttribute('aria-label', 'Lyric video'); b.setAttribute('aria-haspopup', 'dialog');
     b.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;vertical-align:top';
     b.append(icon());
+    const dot = document.createElement('i'); dot.style.cssText = 'position:absolute;top:20%;right:16%;width:6px;height:6px;border-radius:50%;background:#ff2d46;opacity:var(--lv-dot,0);pointer-events:none'; b.style.position = 'relative'; b.append(dot);
     b.addEventListener('click', (e) => { e.stopPropagation(); this.host ? this.close() : this.open(player); });
     bar.prepend(b);
   }
   /** The first song: what is sent to find its lyrics, and whether that is all right. */
   ask(player: HTMLElement) { if (!this.host) this.open(player); }
   get isOpen() { return !!this.host; }
-  unmount() { this.close(); this.button?.remove(); this.button = null; }
+  unmount() { this.line = 0; this.close(); this.button?.remove(); this.button = null; }
   close() { this.host?.remove(); this.host = null; }
   refresh() {
-    if (this.button) { const { settings: s, found, why, written, ours } = this.view(), own = written && !ours, none = s.on && !found && (own || !!why); this.button.style.opacity = none ? '.5' : ''; this.button.title = none ? `Lyric video: ${own ? 'this one has its own lyrics' : 'no lyrics'}` : 'Lyric video'; }
+    if (this.button) { const { settings: s, found, why, written, ours, nearly } = this.view(), own = written && !ours, set = s.on && !found && !own && !!nearly, none = s.on && !found && !set && (own || !!why); this.button.style.opacity = none ? '.5' : ''; this.button.style.setProperty('--lv-dot', set ? '1' : '0'); this.button.title = set ? 'Lyric video: say where the song begins' : none ? `Lyric video: ${own ? 'this one has its own lyrics' : 'no lyrics'}` : 'Lyric video'; }
     if (this.host) this.draw();
   }
 
@@ -70,9 +74,9 @@ export class Controls {
     this.host.animate?.([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'ease-out' });
   }
   private draw() {
-    const { settings: s, found, nudge, why, unsure, searching, refused, written, ours } = this.view(), own = written && !ours;
+    const { settings: s, found, nudge, why, unsure, searching, refused, written, ours, nearly } = this.view(), own = written && !ours;
     // The page asks for this whenever the player changes, the mouse coming and going too. Drawn again, buttons would be swapped under the pointer.
-    const now = [JSON.stringify(s), found, nudge, why, unsure, searching, refused, written, ours];
+    const now = [JSON.stringify(s), found, nudge, why, unsure, searching, refused, written, ours, nearly, this.line];
     if (now.length === this.drawn.length && now.every((x, i) => x === this.drawn[i])) return;
     this.drawn = now;
     const root = this.host!.shadowRoot!;
@@ -85,7 +89,7 @@ export class Controls {
       no.onclick = () => { this.close(); this.act.set({ on: false }); };
       root.replaceChildren(el('style', {}, CSS), el('div', { class: 'p a', role: 'dialog', 'aria-label': 'Lyric video' },
         el('div', { class: 'h' }, 'Turn songs into lyric videos?'),
-        el('div', { class: 'c' }, el('div', {}, `To find the words, ${chrome.runtime.getManifest().short_name} sends the video\u2019s ID and the song\u2019s title and artist to YouTube Music and Unison, and the title and artist to LRCLIB if neither has it.`), el('div', {}, 'The picture and sound stay on your computer.')),
+        el('div', { class: 'c' }, el('div', {}, `To find the words, ${chrome.runtime.getManifest().short_name} sends the video\u2019s ID and the song\u2019s title and artist to YouTube Music and Unison, and the title and artist to LRCLIB if neither has it.`), el('div', {}, 'If you\u2019re signed in, it also uses your sign-in to ask YouTube how the video and song line up. Exact timing, in the popup, turns that off.'), el('div', {}, 'The picture and sound stay on your computer.')),
         el('div', { class: 'bs' }, yes, no)));
       if (focus) root.querySelector<HTMLElement>(`[data-k="${focus}"]`)?.focus();
       return;
@@ -113,6 +117,13 @@ export class Controls {
       const from = el('div', {}, ...(c ? ['Lyrics from ', el('a', { href: c.url, target: '_blank', rel: 'noopener' }, c.name)] : ['Lyrics from the video\u2019s own captions']));
       if (c?.by) from.append(' \u00b7 submitted by ', c.byUrl ? el('a', { href: c.byUrl, target: '_blank', rel: 'noopener' }, c.by) : c.by);
       foot.append(from, el('div', {}, text('wrong', 'Not this song\u2019s lyrics?', () => this.act.refuse()), ...undo));
+      if (found.fit === 'hand') foot.append(el('div', {}, text('redo', 'Set the start again', () => this.act.redo())));
+      if (!written) foot.append(el('div', {}, text('its', 'Already in the video?', () => this.act.theirs())));
+    } else if (nearly) {
+      const at = (this.line = Math.min(this.line, nearly.lines.length - 1)), go = (by: number) => { this.line = at + by; this.draw(); };
+      const back = el('button', { 'aria-label': 'The line before', 'data-k': 'prior' }, '\u2039') as HTMLButtonElement, on = el('button', { 'aria-label': 'The next line', 'data-k': 'next' }, '\u203a') as HTMLButtonElement, now = el('button', { class: 'b y', 'data-k': 'now' }, 'Now');
+      back.disabled = !at; on.disabled = at === nearly.lines.length - 1; back.onclick = () => go(-1); on.onclick = () => go(1); now.onclick = () => this.act.begin(at);
+      foot.append(el('div', {}, 'This video is cut differently from the song. Press Now the moment you hear:'), el('div', { class: 'q' }, back, el('span', {}, nearly.lines[at].text), on), el('div', {}, now), ...(undo.length ? [el('div', {}, ...undo)] : []));
     } else foot.append(el('div', {}, refused ? 'No other lyrics fit this video.' : unsure ? 'The lyrics sites aren\u2019t answering.' : 'No lyrics that fit this video.'), el('div', {}, text('again', 'Search again', () => this.act.search()), ...undo));
     if (written && ours) foot.append(el('div', {}, text('theirs', 'Use the video\u2019s own lyrics', () => this.act.ours(false))));
     panel.append(foot);

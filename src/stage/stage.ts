@@ -10,7 +10,7 @@ import { drift, enter, leave, leaving, REST, type Part as Place, type Pose } fro
 import { amiss, compose, inkOf, judge, loose, remedy, onBare, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Standing, type Type, type Want } from './compose';
 import { direct, seeded, units } from './director';
 import { VOICES, type VoiceName } from './fonts';
-import { dimmed, mix, reads, type Ink, type Place as Under, type RGB } from './ink';
+import { dimmed, mix, reads, steady, type Ink, type Place as Under, type RGB } from './ink';
 import { kitFor, type Enter, type Kit } from './kits';
 import { cast, type Main } from './mainline';
 import { apply, back, chain, STILL, type Cam } from './track';
@@ -29,7 +29,7 @@ interface Scene {
   /** Behind the people (1) or in front of them (0), and which of the two it is going to. */
   depth: number; behind: boolean;
   /** Seconds it has stood in the way, or been hidden. */ bad: number; dip: number; moves: number;
-  /** Seconds it has been hard to read; the ink it had before, and when it changed. */ hard: number; inkWas: Ink | null; turned: number;
+  /** Seconds it has been hard to read; the ink it had before, and when it changed. */ hard: number; inkWas: Ink | null; turned: number; /** When its letters last went from light to dark or back. */ flipped: number; /** It has an ink of its own. */ seen: boolean;
   /** Song time it was cut short at. */ ended: number;
   /** Share of it that lay on somebody when it was set. */ stood: number; /** Has come to the front of somebody in this shot, and stays there. */ stepped: boolean;
   hitAt: number; hit: boolean;
@@ -331,7 +331,7 @@ export class Stage {
     gl.generateMipmap(gl.TEXTURE_2D);
     const bone: Ink = { main: [1, 1, 1], quiet: [1, 1, 1], dark: false, paint: 'bone' };
     const key = card.words.find((w) => w.key) ?? card.words[0];
-    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hard: 0, inkWas: null, turned: 0, ended: Infinity, stood: 0, stepped: false, hitAt: key.start - LEAD, hit: false };
+    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hard: 0, inkWas: null, turned: 0, ended: Infinity, stood: 0, stepped: false, flipped: -10, seen: false, hitAt: key.start - LEAD, hit: false };
   }
 
   /** Stage box to picture box, both 0..1, y down. */
@@ -393,7 +393,9 @@ export class Stage {
   }
   private paint(s: Scene, slot?: Slot) {
     if (!this.film) { s.ink = mix({ light: 0.22, colour: [0.2, 0.2, 0.2], busy: 0, palette: [] }, 'bone', false, null); this.lastInk = s.ink; return; }
-    s.ink = this.lastInk = mix(this.under(s, slot), s.kit.paint, s.kit.duo, this.lastInk);
+    const ink = steady(s.ink, mix(this.under(s, slot), s.kit.paint, s.kit.duo, this.lastInk), this.last - s.flipped);
+    if (ink.dark !== s.ink.dark && s.seen) s.flipped = this.last;
+    s.ink = this.lastInk = ink; s.seen = true;
   }
   /** What a card stands on. */
   private under(s: Scene, slot?: Slot): Under {
@@ -435,9 +437,9 @@ export class Stage {
       s.hard = lost ? s.hard + dt : 0;
       // Dark letters when the lights go out are gone altogether, and turn at once.
       if (lost && (cut || (s.ink.dark && on.light < 0.36 ? s.hard > 0.06 && left > 0.1 : s.hard > (s.ink.dark ? 0.45 : 0.2) && left > 0.35))) {
-        const was = s.ink, last = this.lastInk; this.paint(s, slot);
+        const was = s.ink, last = this.lastInk, flipped = s.flipped; this.paint(s, slot);
         // From light to dark only for a change that lasts: a lamp that flashes is over before the letters have turned.
-        if (!cut && s.ink.dark && !was.dark && s.hard < 0.6) { s.ink = was; this.lastInk = last; }
+        if (!cut && s.ink.dark && !was.dark && s.hard < 0.6) { s.ink = was; this.lastInk = last; s.flipped = flipped; }
         else { if (s.ink !== was && !cut) { s.inkWas = was; s.turned = this.last; } s.hard = 0; }
       }
       if (s.dip && this.last - s.dip > 0.1 && s.bad) this.place(s, slot, true);
