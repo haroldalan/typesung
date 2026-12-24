@@ -1,3 +1,4 @@
+import { strongest } from '../src/stage/colour';
 import { describe, expect, it } from 'vitest';
 import { APART, dimmed, luma, mix, plain, ripe, type Place, type RGB } from '../src/stage/ink';
 import { hsl } from '../src/stage/colour';
@@ -38,4 +39,12 @@ it('makes blue on black light enough for an eye', () => {
 it('prints yellow as gold, and never darkens it to mud', () => {
   expect(ripe(60).h).toBeLessThan(50); expect(ripe(200)).toEqual({ h: 200, s: 0.95 }); expect(ripe(120).s).toBeLessThan(0.8);
   expect(mix({ light: 0.85, colour: [0.85, 0.85, 0.85], busy: 0.02, palette: [{ h: 58, much: 0.2 }] }, 'tint', false, null).paint).toBe('bone');
+});
+
+it('finds no colour in black and white, however the film was dyed', () => {
+  const dyed = [0.96, 1, 0.96, 0.06, 0.08, 0.06, 0.4, 0.43, 0.4, 0.93, 0.95, 0.91];
+  expect(strongest(dyed).every((c) => c.much < 0.012)).toBe(true);
+  expect(strongest([...dyed, 0.1, 0.3, 0.8])[0].h).toBeCloseTo(217.5, 0);
+  // A dark room lit blue is blue all the same.
+  expect(strongest([0.03, 0.05, 0.18, 0.02, 0.03, 0.14])[0].much).toBeGreaterThan(0.05);
 });

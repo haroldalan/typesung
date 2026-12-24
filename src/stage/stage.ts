@@ -431,12 +431,13 @@ export class Stage {
         else if (does === 'move' && !s.dip) s.dip = this.last;
       }
       // The camera may turn from a bright sky to a dark street, and leave dark letters on it.
-      const lost = !reads(s.ink, this.under(s, slot));
+      const on = this.under(s, slot), lost = !reads(s.ink, on);
       s.hard = lost ? s.hard + dt : 0;
-      if (lost && (cut || (s.hard > 0.2 && left > 0.35))) {
+      // Dark letters when the lights go out are gone altogether, and turn at once.
+      if (lost && (cut || (s.ink.dark && on.light < 0.36 ? s.hard > 0.06 && left > 0.1 : s.hard > (s.ink.dark ? 0.45 : 0.2) && left > 0.35))) {
         const was = s.ink, last = this.lastInk; this.paint(s, slot);
         // From light to dark only for a change that lasts: a lamp that flashes is over before the letters have turned.
-        if (!cut && s.ink.dark !== was.dark && s.hard < 0.6) { s.ink = was; this.lastInk = last; }
+        if (!cut && s.ink.dark && !was.dark && s.hard < 0.6) { s.ink = was; this.lastInk = last; }
         else { if (s.ink !== was && !cut) { s.inkWas = was; s.turned = this.last; } s.hard = 0; }
       }
       if (s.dip && this.last - s.dip > 0.1 && s.bad) this.place(s, slot, true);

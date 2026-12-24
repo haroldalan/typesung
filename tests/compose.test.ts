@@ -46,6 +46,13 @@ describe('a line on both sides of somebody', () => {
 describe('stack', () => {
   it('fills its box and stays in it', () => { const s = stack([word(4), word(7), word(3)], 800, 500, 400, { lead: 0.15, hang: false, align: 'left', step: false })!; expect(s.w).toBeLessThanOrEqual(801); expect(s.h).toBeLessThanOrEqual(501); expect(Math.max(s.w / 800, s.h / 500)).toBeGreaterThan(0.95); });
 });
+describe('small words in a narrow place', () => {
+  it('stay large enough to read, and in it', () => {
+    const words = [word(3, { light: true, rel: 0.46 }), word(10)], o = { lead: 0.15, hang: false, step: false, align: 'left' as const, floor: 34 }, st = stack(words, 200, 400, 250, o)!;
+    expect(st.puts[0].k).toBeGreaterThan(33); expect(st.w).toBeLessThanOrEqual(201);
+    expect(stack(words, 1400, 800, 250, o)).toEqual(stack(words, 1400, 800, 250, { ...o, floor: 0 }));
+  });
+});
 describe('heads', () => {
   const figure = (g: Grid, x: number, top: number, size: number) => { for (let y = top; y < g.h; y++) { const half = y < top + size * 1.2 ? size / 2 : size * 1.2; for (let i = Math.round(x - half); i < Math.round(x + half); i++) if (i >= 0 && i < g.w) g.data[y * g.w + i] = 1; } };
   it('finds one for each figure, at its top', () => {

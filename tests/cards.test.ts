@@ -17,6 +17,14 @@ describe('cards', () => {
     expect(mine.length).toBeGreaterThan(1);
     for (const c of mine.slice(0, -1)) expect(['the', 'to', 'at']).not.toContain(c.words[c.words.length - 1].text);
   });
+  it('keeps what is done to somebody with the doing of it', () => {
+    const said = (text: string, loud: boolean) => cards('z', [timed(text, 5, 0.3)], [loud], 'bold').map((c) => c.words.map((w) => w.text).join(' '));
+    for (const [text, loud] of [['I want it I got it I want it I got it', true], ['every hand that holds me turns me into stone', false], ['somebody told us they would follow him tomorrow', false]] as const) {
+      const all = said(text, loud);
+      expect(all.length).toBeGreaterThan(1);
+      for (const c of all) expect(c).not.toMatch(/^(it|me|us|him)\b/i);
+    }
+  });
   it('has one word each card is about, and it says something', () => { for (const c of made) { const k = c.words.filter((w) => w.key); expect(k.length).toBe(1); if (c.words.some((w) => !w.light)) expect(k[0].light).toBe(false); } });
   it('guesses times inside the line where there are none', () => { for (const c of made.filter((c) => c.line === 2)) { expect(c.timed).toBe(false); for (const w of c.words) { expect(w.start).toBeGreaterThanOrEqual(11); expect(w.end).toBeLessThanOrEqual(14); } } });
   it('puts a reading with the word it reads', () => {

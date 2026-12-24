@@ -46,8 +46,15 @@ export interface Want {
 
 interface Stack { puts: Put[]; w: number; h: number; size: number; cost: number; rows: number }
 
-/** Rows of words in a box: the largest they go, every way of breaking them tried. */
-export function stack(words: Type[], w: number, h: number, tall: number, o: { lead: number; hang: boolean; align: 'left' | 'right' | 'center'; step: boolean; maxRows?: number }): Stack | null {
+interface Way { lead: number; hang: boolean; align: 'left' | 'right' | 'center'; step: boolean; maxRows?: number; /** No word is set smaller than this, px. */ floor?: number }
+/** Rows of words in a box, none too small to read: where the room is narrow, the small words give up less of their size than the rest. */
+export function stack(words: Type[], w: number, h: number, tall: number, o: Way): Stack | null {
+  const st = rowsOf(words, w, h, tall, o), least = o.floor ?? 0;
+  if (!st || !words.some((t) => t.rel < 1 && t.rel * st.size < least)) return st;
+  return rowsOf(words.map((t) => (t.rel < 1 ? { ...t, rel: Math.max(t.rel, Math.min(1, least / st.size)) } : t)), w, h, tall, o);
+}
+/** The largest they go, every way of breaking them tried. */
+function rowsOf(words: Type[], w: number, h: number, tall: number, o: Way): Stack | null {
   const n = words.length;
   let best: (Stack & { value: number }) | null = null;
   for (let mask = 0; mask < 1 << Math.min(10, n - 1); mask++) {
@@ -211,8 +218,9 @@ export function compose(s: Shot, a: Want): Setting {
     tries.push({ puts, parts, size: k, how, behind: j.behind, lost: j.lost, score: j.score + size(k) + bonus });
   };
   const whole = (st: Stack, x: number, y: number, align: Part['align']): [Put[], Part[]] => [move(st.puts, x, y), [{ x, y, w: st.w, h: st.h, from: 0, to: a.words.length, align }]];
+  const floor = f.h * 0.036;
   const heights = a.loud ? [0.5, 0.4, 0.62, 0.28, 0.78] : [0.58, 0.46, 0.7, 0.32, 0.8];
-  const set = (w: number, h: number, align: Part['align'], tall = a.tall, maxRows = a.beneath ? 2 : undefined) => stack(a.words, w, h, tall, { lead: a.lead, hang: a.hang, align, step: a.step, maxRows });
+  const set = (w: number, h: number, align: Part['align'], tall = a.tall, maxRows = a.beneath ? 2 : undefined) => stack(a.words, w, h, tall, { lead: a.lead, hang: a.hang, align, step: a.step, maxRows, floor });
 
   if (a.alone) {
     const room = a.beside ? { x: f.x + f.w * 0.53, w: f.w * 0.41 } : { x: f.x + f.w * 0.1, w: f.w * 0.8 }, st = set(room.w, f.h * 0.62, a.beside ? 'left' : 'center', a.tall * 1.15)!;
@@ -242,7 +250,7 @@ export function compose(s: Shot, a: Want): Setting {
   if (l && r && l !== r && a.words.length > 1) {
     const reach = a.mayHide ? f.w * 0.03 : -f.w * 0.012, lw = l.to + reach - safe.x, rw = safe.x + safe.w - r.from + reach;
     if (Math.min(lw, rw) > f.w * 0.15) for (let k = 1; k < a.words.length; k++) for (const rows of [1, 2]) {
-      const opts = { lead: a.lead, hang: a.hang, step: false, maxRows: rows };
+      const opts = { lead: a.lead, hang: a.hang, step: false, maxRows: rows, floor };
       let A = stack(a.words.slice(0, k), lw, safe.h * 0.6, a.tall, { ...opts, align: 'right' }), B = stack(a.words.slice(k), rw, safe.h * 0.6, a.tall, { ...opts, align: 'left' });
       if (!A || !B) continue;
       const size = Math.min(A.size, B.size);

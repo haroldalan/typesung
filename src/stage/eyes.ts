@@ -1,6 +1,6 @@
 // What the stage knows about the picture: where the people are, how bright each part is, its colours, how the
 // camera moves, and when the film cuts.
-import { hsl, toHsl } from './colour';
+import { hsl, strongest } from './colour';
 import { grid, headsOf, over, type Box, type Grid, dropped, alike, anotherShot } from './grid';
 import { STILL, TH, Tracker, TW, type Cam } from './track';
 
@@ -13,6 +13,7 @@ const PH = 36;
 /** A box of the picture, 0..1, y down. */
 export interface Face { x: number; y: number; w: number; h: number }
 
+const mean = (a: ArrayLike<number>) => { let n = 0; for (let i = 0; i < a.length; i++) n += a[i]; return n / Math.max(1, a.length); };
 export class Eyes {
   /** 1 where a person is, y down. */
   person: Grid = grid(PW, PH);
@@ -80,7 +81,7 @@ export class Eyes {
     this.px.drawImage(m, 0, 0, PW, PH);
     const d = this.px.getImageData(0, 0, PW, PH).data, p = this.person.data, next = this.next.data;
     for (let i = 0; i < PW * PH; i++) next[i] = d[i * 4 + 3] / 255;
-    if (shot === this.maskShot && now - this.maskAt < 0.6 && this.maskLight && alike(this.maskLight, this.light.data) > 0.85 && dropped(this.person, this.next, this.found)) return false;
+    if (shot === this.maskShot && now - this.maskAt < 0.6 && this.maskLight && alike(this.maskLight, this.light.data) > 0.85 && Math.abs(mean(this.maskLight) - mean(this.light.data)) < 0.1 && dropped(this.person, this.next, this.found)) return false;
     this.maskShot = shot; this.maskAt = now; (this.maskLight ??= new Float32Array(this.light.data.length)).set(this.light.data);
     let n = 0; let mid = 0;
     for (let i = 0; i < PW * PH; i++) { const v = next[i]; p[i] = v; n += v; if (v > 0.2 && v < 0.8) mid++; }
@@ -111,7 +112,8 @@ export class Eyes {
     const g = this.face.data, p = this.person.data;
     this.guessed = headsOf(this.person).filter((b) => !this.found.some((f) => b.x < f.x + f.w && b.x + b.w > f.x && b.y < f.y + f.h && b.y + b.h > f.y - f.h * 0.4));
     // A figure from edge to edge and no face in it: the face is nearer than the finder looks for, and is all there is.
-    if (this.looking && !this.found.length && this.people > 0.55 && over(this.person, 0.25, 0.15, 0.5, 0.5) > 0.85) this.guessed.push({ x: 0.2, y: 0.1, w: 0.6, h: 0.58 });
+    // One small face there is likelier a ring or a pattern than a face beside it.
+    if (this.looking && (!this.found.length || (this.found.length === 1 && this.found[0].h < 0.15)) && this.people > 0.55 && over(this.person, 0.25, 0.15, 0.5, 0.5) > 0.85) this.guessed.push({ x: 0.2, y: 0.1, w: 0.6, h: 0.58 });
     g.fill(0);
     // A figure with no face found may be turned away: the top of its outline, unless the frame cuts it off there.
     for (let x = 0; x < PW; x++) for (let y = this.looking ? 1 : 0; y < PH; y++) {
@@ -208,23 +210,7 @@ export class Eyes {
   private keptAt = 0; private lookedAt = 0;
 
   /** The strongest colours of this very shot, each at least a sixth of the wheel from the ones before it: hue 0..360, how much of the picture shows it, 0..1. */
-  palette(): { h: number; much: number }[] {
-    const bins = new Float32Array(24);
-    for (let i = 0; i < GW * GH; i++) {
-      const [h, s, l] = toHsl(this.colours[i * 3], this.colours[i * 3 + 1], this.colours[i * 3 + 2]);
-      if (l < 0.04) continue;
-      const skin = h > 8 && h < 42 && s < 0.62 ? 0.18 : 1;
-      bins[Math.floor(h / 15) % 24] += s * s * Math.min(1, l * 3) * skin;
-    }
-    const out: { h: number; much: number }[] = [];
-    for (let go = 0; go < 3; go++) {
-      let best = 0; bins.forEach((v, i) => { if (v > bins[best]) best = i; });
-      if (bins[best] <= 0) break;
-      out.push({ h: best * 15 + 7.5, much: bins[best] / (GW * GH) });
-      for (let k = -3; k <= 3; k++) bins[(best + k + 24) % 24] = 0;
-    }
-    return out;
-  }
+  palette(): { h: number; much: number }[] { return strongest(this.colours); }
   /** The mean colour of a box of the picture. */
   colour(x: number, y: number, w: number, h: number): [number, number, number] {
     let r = 0, g = 0, b = 0, n = 0;

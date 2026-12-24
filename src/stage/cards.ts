@@ -54,6 +54,7 @@ const trimmed = (w: string) => w.replace(/[,;:.\u3001\u3002，]+$/u, '');
 /** How many letters a card holds at most. */
 const ROOM = { loud: 15, bold: 21, cinema: 25 };
 
+const DONE_TO = /^(?:me|him|them|us|it)$/, DOING = /^(?:i|im|ive|ill|id|you|youre|youll|we|were|well|they|theyre|he|hes|she|shes)$/;
 /** Where to break a line: evenly, where the singer breathes, and never after a word that leans on the next. */
 export function breaks(words: { text: string; start: number; end: number; light: boolean }[], room: number): number[] {
   const n = words.length, cost: number[] = Array(n + 1).fill(Infinity), from: number[] = Array(n + 1).fill(0);
@@ -68,8 +69,12 @@ export function breaks(words: { text: string; start: number; end: number; light:
     if (j < n) {
       const w = words[j - 1], pause = words[j].start - w.end;
       if (/[,.;:!?\u3001\u3002，)]$/.test(w.text)) c -= 0.75; else if (w.light) c += 0.55;
-      if (pause > 0.22) c -= 0.6;
+      if (pause > 0.22 && !DONE_TO.test(flat(words[j].text))) c -= 0.6;
       if (/^[(\[]/.test(words[j].text)) c -= 0.5;
+      // What is done to somebody stays with the doing of it, and somebody new doing something is a place to begin.
+      const next = flat(words[j].text), closed = /[,.;:!?)]$/.test(w.text);
+      if (!closed && !w.light && DONE_TO.test(next)) c += 1.9;
+      else if (DOING.test(next) && (!w.light || DONE_TO.test(flat(w.text)))) c -= 0.35;
     }
     if (j - i === 1 && words[i].light && n > 1) c += 0.9;
     if (c < cost[j]) { cost[j] = c; from[j] = i; }
