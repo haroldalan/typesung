@@ -7,7 +7,7 @@ import { Eyes, type Face } from './eyes';
 import { Looker } from './matte';
 import { cards, LEAD, type Card } from './cards';
 import { drift, enter, leave, leaving, REST, type Part as Place, type Pose } from './choreo';
-import { amiss, compose, inkOf, judge, remedy, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Standing, type Type, type Want } from './compose';
+import { amiss, bare as missed, compose, inkOf, judge, remedy, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Standing, type Type, type Want } from './compose';
 import { direct, seeded, units } from './director';
 import { VOICES, type VoiceName } from './fonts';
 import { dimmed, mix, reads, type Ink, type Place as Under, type RGB } from './ink';
@@ -15,7 +15,7 @@ import { kitFor, type Enter, type Kit } from './kits';
 import { cast, type Main } from './mainline';
 import { apply, back, chain, STILL, type Cam } from './track';
 import { forgetInk, measure, setFont, wordsOf, written, type Measured } from './typeset';
-import { each, lifting, looksAt, type Box } from './grid';
+import { each, lifting, looksAt, nearer, whose, type Box } from './grid';
 import type { Line, Look, Song } from './types';
 
 /** A letter on the sheet: where it was drawn, and its ink there. */
@@ -225,7 +225,7 @@ export class Stage {
     // Faces are looked for eight times a second, and at once in a new shot: that frame waits for them,
     // so that a card is never first seen lying on one.
     let faces: Promise<unknown> | null = null;
-    if (this.faces?.ready && !this.faces.inFlight && (cut || now - this.facesAt > 0.12)) {
+    if (this.faces?.ready && !this.faces.inFlight && (cut || now - this.facesAt > (this.glance < 2 ? 0.04 : 0.12))) {
       this.facesAt = now;
       // Nobody upright: they may be lying down. Every other look is at the picture on its side, and stays so while that finds them.
       if (cut) { this.tilt = 0; this.looks = 0; } else if (this.eyes.found.length) this.looks = 0;
@@ -270,14 +270,18 @@ export class Stage {
     parts.forEach((p, i) => x.drawImage(v, p.x * this.vw, p.y * this.vh, p.w * this.vw, p.h * this.vh, 0, i * 144, 256, 144));
     return finder.find(c.transferToImageBitmap(), parts);
   }
-  /** Faces, one part of a wide film at a time: those found in the other the time before are still there. */
-  private halves: Box[][] = [[], []];
+  /** Faces, one look at a time: those found in the others the time before are still there. */
+  private glances: Box[][] = []; private glance = 0;
   private async facesIn(v: HTMLVideoElement, cut: boolean): Promise<Box[] | null> {
-    const parts = looksAt(this.vw / this.vh, this.eyes.bars), one = !cut && parts.length > 1 ? this.turns % 2 : -1;
-    const f = await this.seen(v, this.faces!, one < 0 ? parts : [parts[one]], 'low');
-    if (!f || parts.length < 2) return f;
-    if (one >= 0) this.halves[one] = f; else this.halves = parts.map((p) => f.filter((b) => Math.abs(b.x + b.w / 2 - p.x - p.w / 2) < p.w / 2));
-    return each(this.halves.flat());
+    const shape = this.vw / this.vh, parts = looksAt(shape, this.eyes.bars);
+    if (cut) this.glance = 0;
+    const one = cut ? -1 : whose(this.glance++, parts.length), all = [...parts, ...nearer(shape, this.eyes.bars)];
+    const f = await this.seen(v, this.faces!, cut ? parts : [all[one]], 'low');
+    if (!f) return f;
+    if (cut || this.glances.length !== all.length) this.glances = all.map((p, i) => (cut && i < parts.length ? f.filter((b) => Math.abs(b.x + b.w / 2 - p.x - p.w / 2) < p.w / 2) : []));
+    // From nearer by only the small are new; the large ones are cut off by its edges.
+    if (!cut) this.glances[one] = one < parts.length ? f : f.filter((b) => b.h < 0.16);
+    return each(this.glances.flat());
   }
 
   /** The song's time: that of the frame on the stage, so that the words move with the film and not over it. */
@@ -417,7 +421,7 @@ export class Stage {
       if (!s.behind && want.mayHide && !foot && (face > 0.02 || head > 0.15 || (!s.stepped && body > s.stood + 0.05)) && judge(view, want, puts).behind) { s.behind = true; s.bad = 0; }
       // In a new shot it is set anew for less than it is within one, and there with less patience once than twice.
       const fresh = cut || this.last - this.cutShown < 0.2;
-      const st: Standing = { behind: s.behind, mayHide: want.mayHide, lost: j.lost, worst: j.worst, face, head, body, stood: s.stood, near: onFace(view, boxes, 0.6) > 0.01 };
+      const st: Standing = { behind: s.behind, mayHide: want.mayHide, lost: j.lost, worst: j.worst, face, bare: onFace(missed(view), boxes), head, body, stood: s.stood, near: onFace(view, boxes, 0.6) > 0.01 };
       const bad = amiss(st, fresh) || (cut && !s.behind && !foot && head > 0.15);
       s.bad = bad ? s.bad + dt : Math.max(0, s.bad - dt * 2);
       if (bad && fresh && left > 0.2) this.place(s, slot, true);

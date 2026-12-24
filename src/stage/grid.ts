@@ -82,6 +82,18 @@ export function looksAt(shape: number, bars: number): Box[] {
   return w < 0.94 && w > 0.5 ? [{ x: 0, y: bars, w, h }, { x: 1 - w, y: bars, w, h }] : [{ x: 0, y: bars, w: 1, h }];
 }
 
+/** Its left and its right from nearer by, where faces across a street are large enough to be found. */
+export function nearer(shape: number, bars: number): Box[] {
+  const free = 1 - 2 * bars, h = Math.min(free, (0.5 * shape) / (16 / 9)), y = bars + (free - h) * 0.35;
+  return [{ x: 0, y, w: 0.5, h }, { x: 0.5, y, w: 0.5, h }];
+}
+/** Which of the `parts` and the two nearer looks after them is the turn's: in a new shot, seen whole by then, first the nearer ones; then all in turn, the parts twice as often. */
+export function whose(turn: number, parts: number): number {
+  if (turn < 2) return parts + turn;
+  const i = (turn - 2) % (2 * parts + 2), k = i % (parts + 1);
+  return k < parts ? k : parts + (i > parts ? 1 : 0);
+}
+
 /** The same face, found in both: once, as the larger of the two. */
 export function each(faces: Box[]): Box[] {
   const out: Box[] = [];

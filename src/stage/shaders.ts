@@ -31,7 +31,8 @@ void main(){
  for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){
   vec2 q = u + vec2(x,y)*px*1.15; float m = texture(mask, vec2(q.x,1.-q.y)).a; vec3 c = texture(vid, q).rgb - me;
   float k = exp(-dot(c,c)*46.) * exp(-float(x*x+y*y)*.16); sum += m*k; w += k; }
- float m = smoothstep(.42,.80, sum/max(w,1e-4));
+ // What the model only half believes, a patch of hedge above a head, is nobody.
+ float m = smoothstep(.55,.85, sum/max(w,1e-4));
  // An outline with a hole in it, where a face is known to be, is closed there.
  // (x: what stands in front of the letters. y: the outline as it was found, for the light, where a disc would show.)
  float full = m;

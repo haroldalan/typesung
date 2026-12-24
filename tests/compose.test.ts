@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { amiss, compose, inkOf, onFace, remedy, stack, type Rect, type Shot, type Standing, type Type, type Want } from '../src/stage/compose';
-import { alike, anotherShot, dropped, each, grid, headsOf, lifting, looksAt, type Grid } from '../src/stage/grid';
+import { alike, anotherShot, dropped, each, grid, headsOf, lifting, looksAt, nearer, whose, type Grid } from '../src/stage/grid';
 
 const W = 1600, H = 900;
 const word = (n: number, o: Partial<Type> = {}): Type => ({ left: 0, right: n * 0.5, up: 1, down: 0, n, light: false, key: false, rel: 1, space: 0.25, ...o });
@@ -95,14 +95,30 @@ describe('what the finders of people are shown', () => {
       expect((a.w * shape) / a.h).toBeCloseTo(16 / 9);
     }
   });
+  it('is from nearer by the middle of it, left and right, unsqueezed', () => {
+    for (const [shape, bars] of [[16 / 9, 0], [2.39, 0], [16 / 9, 0.128], [4 / 3, 0]]) for (const p of nearer(shape, bars)) { expect((p.w * shape) / p.h).toBeCloseTo(16 / 9); expect(p.y).toBeGreaterThanOrEqual(bars); expect(p.y + p.h).toBeLessThanOrEqual(1 - bars + 1e-9); }
+  });
+  it('comes round to every part, the nearer ones first in a new shot', () => {
+    expect([0, 1, 2, 3, 4, 5, 6].map((t) => whose(t, 1))).toEqual([1, 2, 0, 1, 0, 2, 0]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((t) => whose(t, 2))).toEqual([2, 3, 0, 1, 2, 0, 1, 3]);
+  });
   it('counts a face seen in both once', () => { expect(each([{ x: 0.4, y: 0.2, w: 0.1, h: 0.2 }, { x: 0.41, y: 0.2, w: 0.11, h: 0.21 }, { x: 0.7, y: 0.2, w: 0.1, h: 0.2 }])).toHaveLength(2); });
 });
 
+describe('a face the outline has missed', () => {
+  const f = { x: 0.2, y: 0.3, w: 0.05, h: 0.09 };
+  it('is not written over, as one in the outline may be', () => {
+    const a = want({ mayHide: true }), s = shot([], [f]), c = compose(s, a);
+    expect(onFace(s, c.puts.map((p, i) => inkOf(a.words[i], p)))).toBeLessThan(0.05);
+  });
+});
+
 describe('a line within a shot', () => {
-  const fine: Standing = { behind: true, mayHide: true, lost: 0, worst: 0, face: 0, head: 0, body: 0, stood: 0, near: false };
+  const fine: Standing = { behind: true, mayHide: true, lost: 0, worst: 0, face: 0, bare: 0, head: 0, body: 0, stood: 0, near: false };
   it('is left alone when nothing hides it, whatever becomes of the outline', () => { expect(amiss({ ...fine, mayHide: false }, false)).toBe(false); });
   it('waits for somebody who only passes', () => { const s = { ...fine, worst: 0.8, lost: 0.15, near: true }; expect(amiss(s, false)).toBe(true); expect(remedy(s, 0.3, 0, 3, false)).toBe('stay'); });
   it('steps in front of a body, once, before it moves', () => { const s = { ...fine, worst: 0.9, lost: 0.6, body: 0.6 }; expect(remedy(s, 0.4, 0, 3, false)).toBe('front'); expect(remedy(s, 0.4, 0, 3, true)).toBe('move'); });
   it('never steps in front of a face, and leaves one soon', () => { const s = { ...fine, mayHide: false, worst: 0.9, lost: 0.6, face: 0.2, near: true }; expect(remedy(s, 0.25, 0, 1, false)).toBe('move'); });
+  it('leaves a face the outline has missed, though it stands behind the people', () => { const s = { ...fine, face: 0.3, bare: 0.3 }; expect(amiss(s, false)).toBe(true); expect(remedy(s, 0.25, 0, 1, true)).toBe('move'); expect(amiss({ ...fine, face: 0.3 }, false)).toBe(false); });
   it('does not move when it is about to go', () => { expect(remedy({ ...fine, lost: 0.6, near: true }, 2, 0, 0.6, false)).toBe('stay'); });
 });
