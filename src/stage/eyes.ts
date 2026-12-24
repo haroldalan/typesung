@@ -1,7 +1,7 @@
 // What the stage knows about the picture: where the people are, how bright each part is, its colours, how the
 // camera moves, and when the film cuts.
 import { hsl, toHsl } from './colour';
-import { grid, headsOf, over, type Box, type Grid, dropped, alike } from './grid';
+import { grid, headsOf, over, type Box, type Grid, dropped, alike, anotherShot } from './grid';
 import { STILL, TH, Tracker, TW, type Cam } from './track';
 
 export const GW = 32;
@@ -35,6 +35,8 @@ export class Eyes {
   private next = grid(PW, PH); private maskAt = -10; private maskShot = -1;
   /** How bright the picture was then, part by part: a cut nobody noticed shows in it. */
   private maskLight: Float32Array | null = null;
+  /** How much the last frame differed from the one before it. */
+  private changed = 0;
   /** Somebody's face is seen, but not in the outline. */
   missed = false;
   /** How sure the model is: masks of half-values are guesses. */
@@ -159,8 +161,8 @@ export class Eyes {
     this.lookedAt = now;
     if (this.seen % 3 === 0) this.findBars(d);
     this.camera = this.tracker.step(grey, (x, y) => over(this.person, x - 0.02, y - 0.03, 0.04, 0.06));
-    // Another shot: much is different, or something is and nothing in it can be followed.
-    const cut = !!this.before && (diff > 0.13 || (diff > 0.055 && this.tracker.sure < 0.25)) && now - this.cutAt > 0.2;
+    const cut = !!this.before && anotherShot(diff, this.changed, alike(this.before, next), this.tracker.sure) && now - this.cutAt > 0.2;
+    this.changed = diff;
     if (cut) { this.cutAt = now; this.camera = STILL; this.tracker.forget(); this.tracker.step(grey); }
     if (!cut) this.motion += (diff / Math.max(dt, 0.02) - this.motion) * Math.min(1, dt / 1.6);
     this.before = next;

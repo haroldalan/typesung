@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compose, inkOf, onFace, stack, type Rect, type Shot, type Type, type Want } from '../src/stage/compose';
-import { alike, dropped, grid, headsOf, type Grid } from '../src/stage/grid';
+import { alike, anotherShot, dropped, grid, headsOf, type Grid } from '../src/stage/grid';
 
 const W = 1600, H = 900;
 const word = (n: number, o: Partial<Type> = {}): Type => ({ left: 0, right: n * 0.5, up: 1, down: 0, n, light: false, key: false, rel: 1, space: 0.25, ...o });
@@ -59,4 +59,11 @@ describe('an outline that loses somebody', () => {
     const a = Float32Array.from({ length: 200 }, (_, i) => Math.sin(i / 9) * 0.3 + 0.5), b = Float32Array.from({ length: 200 }, (_, i) => Math.sin(i / 5 + 2) * 0.3 + 0.5);
     expect(alike(a, a.map((v) => v * 0.4 + 0.1))).toBeCloseTo(1, 4); expect(alike(a, b)).toBeLessThan(0.5);
   });
+});
+
+// Each line was measured on a film: change, change of the frame before, likeness, share that could be followed.
+describe('another shot', () => {
+  it('is seen in the dark too', () => { for (const [d, w, c, s] of [[0.102, 0.012, 0.22, 0.63], [0.121, 0.036, 0.11, 0.63], [0.086, 0.015, 0.4, 0.28], [0.082, 0.012, 0.13, 0.84], [0.057, 0.012, 0.33, 0.71], [0.118, 0.02, 0.78, 0.44], [0.232, 0.03, -0.13, 0]]) expect(anotherShot(d, w, c, s)).toBe(true); });
+  it('is not a flash', () => { for (const [d, w, c, s] of [[0.242, 0.081, 0.97, 0.77], [0.111, 0.096, 0.98, 0.72]]) expect(anotherShot(d, w, c, s)).toBe(false); });
+  it('is not a pan', () => { for (const [d, w, c, s] of [[0.043, 0.038, 0.38, 0.47], [0.059, 0.052, 0.27, 0.5], [0.058, 0.056, 0.72, 0.53], [0.121, 0.089, 0.82, 1]]) expect(anotherShot(d, w, c, s)).toBe(false); });
 });

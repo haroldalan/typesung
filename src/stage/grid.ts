@@ -57,3 +57,13 @@ export function alike(a: Float32Array, b: Float32Array): number {
   for (let i = 0; i < n; i++) { const x = a[i] - ma, y = b[i] - mb; ab += x * y; aa += x * x; bb += y * y; }
   return ab / Math.max(1e-9, Math.sqrt(aa * bb));
 }
+
+/** Has the film cut to another shot? `diff`: how much brighter or darker its parts became, `was`: the same for the frame before,
+ *  `same`: how alike the two pictures are, `sure`: how much of the picture could be followed from one to the other.
+ *  A flash changes everything and stays alike. A pan is as unlike from frame to frame, but not all at once. Two dark shots differ by little. */
+export function anotherShot(diff: number, was: number, same: number, sure: number): boolean {
+  if (same > 0.93) return false;
+  if (diff > 0.13 || (diff > 0.055 && sure < 0.25)) return true;
+  if (diff < 2.5 * Math.max(was, 0.01)) return false;
+  return (diff > 0.07 && same < 0.6) || (diff > 0.1 && same < 0.85 && sure < 0.7) || (diff > 0.04 && same < 0.5 && sure < 0.75);
+}

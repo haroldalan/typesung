@@ -383,11 +383,12 @@ export class Stage {
       this.stats.face = Math.round(face * 100);
       // Somebody has walked into words that stood free: the words let them by in front.
       const body = s.behind ? 0 : onBody(view, boxes);
-      if (cut) s.stood = body;
+      // After a cut they stand on whoever is there now by chance, not by choice.
+      if (cut) s.stood = Math.min(body, 0.08);
       if (!s.behind && want.mayHide && s.set!.how !== 'foot' && (face > 0.02 || onHead(view, boxes) > 0.15 || body > s.stood + 0.05) && judge(view, want, puts).behind) { s.behind = true; s.bad = 0; }
       // In a new shot it is set anew for less than it is within one, and there with less patience once than twice.
       const fresh = cut || this.last - this.cutShown < 0.2;
-      const bad = s.behind ? !want.mayHide || j.lost > (fresh ? 0.24 : 0.3) || j.worst > (fresh ? 0.36 : 0.46) : face > (fresh ? 0.03 : 0.08) || body > s.stood + 0.3;
+      const bad = s.behind ? !want.mayHide || j.lost > (fresh ? 0.24 : 0.3) || j.worst > (fresh ? 0.36 : 0.46) : face > (fresh ? 0.03 : 0.08) || body > s.stood + (fresh ? 0.12 : 0.3) || (cut && s.set!.how !== 'foot' && onHead(view, boxes) > 0.15);
       s.bad = bad ? s.bad + dt : Math.max(0, s.bad - dt * 2);
       if (bad && ((fresh && left > 0.2) || (s.bad > 0.2 + s.moves * 0.6 && left > 0.6 && s.moves < 3))) {
         if (fresh) this.place(s, slot, true);
