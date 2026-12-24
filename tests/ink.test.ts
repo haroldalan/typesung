@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APART, dimmed, luma, mix, type Place, type RGB } from '../src/stage/ink';
+import { APART, dimmed, luma, mix, plain, type Place, type RGB } from '../src/stage/ink';
 import { hsl } from '../src/stage/colour';
 
 const palette = [{ h: 180, much: 0.2 }, { h: 345, much: 0.1 }];
@@ -31,4 +31,7 @@ describe('one bright spot', () => {
     const a = mix(place, 'glow', true, null), b = mix({ ...place, peak: 0.75 }, 'glow', true, null);
     expect(luma(b.main)).toBeGreaterThan(luma(a.main)); expect(dimmed(b, { ...place, peak: 0.75 })).toBeGreaterThan(dimmed(a, place)); expect(b.dark).toBe(false);
   });
+});
+it('makes blue on black light enough for an eye', () => {
+  for (const h of [225, 240, 255, 350]) { const c = mix({ light: 0.03, colour: [0.03, 0.03, 0.03], busy: 0.02, palette: [{ h, much: 0.2 }] }, 'tint', false, null); expect(c.paint).toBe('tint'); expect(plain(c.main, 0.03)).toBeGreaterThan(5.7); }
 });

@@ -89,6 +89,8 @@ export class Eyes {
   private heads() {
     const g = this.face.data, p = this.person.data;
     this.guessed = headsOf(this.person).filter((b) => !this.found.some((f) => b.x < f.x + f.w && b.x + b.w > f.x && b.y < f.y + f.h && b.y + b.h > f.y - f.h * 0.4));
+    // A figure from edge to edge and no face in it: the face is nearer than the finder looks for, and is all there is.
+    if (this.looking && !this.found.length && this.people > 0.55 && over(this.person, 0.25, 0.15, 0.5, 0.5) > 0.85) this.guessed.push({ x: 0.2, y: 0.1, w: 0.6, h: 0.58 });
     g.fill(0);
     // A figure with no face found may be turned away: the top of its outline, unless the frame cuts it off there.
     for (let x = 0; x < PW; x++) for (let y = this.looking ? 1 : 0; y < PH; y++) {

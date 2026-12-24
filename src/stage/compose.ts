@@ -112,7 +112,8 @@ export function onHead(s: Shot, boxes: Rect[]): number {
     if (f.h < 0.05) continue;
     let on = 0;
     for (const b of boxes) { const [bx, by, bw, bh] = s.toPicture(b.x, b.y, b.w, b.h); on += Math.max(0, Math.min(f.x + f.w, bx + bw) - Math.max(f.x, bx)) * Math.max(0, Math.min(f.y + f.h, by + bh) - Math.max(f.y, by)); }
-    most = Math.max(most, Math.min(1, on / (f.w * f.h)));
+    // Of a face as big as the frame, an eye is enough.
+    most = Math.max(most, Math.min(1, on / Math.min(0.06, f.w * f.h)));
   }
   return most;
 }

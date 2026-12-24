@@ -7,6 +7,8 @@ import type { Paint } from './kits';
 export type RGB = [number, number, number];
 export interface Ink { main: RGB; /** For words that say little, and the other writing. */ quiet: RGB; /** Darker than what it stands on. */ dark: boolean; paint: Paint }
 export const luma = ([r, g, b]: RGB) => r * 0.2126 + g * 0.7152 + b * 0.0722;
+/** How plainly one is seen on the other, as an eye has it: blue is far darker to it than its numbers say. 1..21. */
+export const plain = (a: RGB, behind: number): number => { const y = (c: number) => c ** 2.2, Y = y(a[0]) * 0.2126 + y(a[1]) * 0.7152 + y(a[2]) * 0.0722, B = y(Math.max(0, behind)); return (Math.max(Y, B) + 0.05) / (Math.min(Y, B) + 0.05); };
 /** How far a letter's brightness must be from what is behind it, and how much of the light there may be taken away for it. */
 export const APART = 0.4;
 export const MOST = 0.55;
@@ -40,7 +42,7 @@ export function mix(p: Place, paint: Paint, duo: boolean, before: Ink | null): I
   }
   const under = dark ? p.light : glare(p) * (1 - MOST);
   let main: RGB | null = null;
-  for (let l = dark ? 0.4 : 0.54; dark ? l > 0.12 : l < 0.86; l += dark ? -0.02 : 0.02) { const c = hsl(own.h, dark ? 0.9 : 0.95, l); if (dark ? p.light - luma(c) > APART : luma(c) - under > APART * (p.light < 0.12 ? 0.55 : p.light < 0.35 ? 0.8 : 1.05)) { main = c; break; } }
+  for (let l = dark ? 0.4 : 0.54; dark ? l > 0.12 : l < 0.86; l += dark ? -0.02 : 0.02) { const c = hsl(own.h, dark ? 0.9 : 0.95, l); if (dark ? p.light - luma(c) > APART : luma(c) - under > APART * (p.light < 0.12 ? 0.55 : p.light < 0.35 ? 0.8 : 1.05) && plain(c, under) > 5.8) { main = c; break; } }
   if (!main) return { main: bone, quiet: bone, dark, paint: 'bone' };
   return { main, quiet: duo ? bone : main, dark, paint: 'tint' };
 }

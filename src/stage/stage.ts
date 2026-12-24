@@ -27,6 +27,7 @@ interface Scene {
   /** Behind the people (1) or in front of them (0), and which of the two it is going to. */
   depth: number; behind: boolean;
   /** Seconds it has stood in the way, or been hidden. */ bad: number; dip: number; moves: number;
+  /** Seconds it has been hard to read; the ink it had before, and when it changed. */ hard: number; inkWas: Ink | null; turned: number;
   hitAt: number; hit: boolean;
 }
 interface Slot { tex: WebGLTexture; id: number; mask: WebGLTexture; hasMask: boolean; /** Film time, s. */ time: number; at: number; cam: Cam; step: Cam; shot: number }
@@ -287,7 +288,7 @@ export class Stage {
     gl.generateMipmap(gl.TEXTURE_2D);
     const bone: Ink = { main: [1, 1, 1], quiet: [1, 1, 1], dark: false, paint: 'bone' };
     const key = card.words.find((w) => w.key) ?? card.words[0];
-    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hitAt: key.start - LEAD, hit: false };
+    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hard: 0, inkWas: null, turned: 0, hitAt: key.start - LEAD, hit: false };
   }
 
   /** Stage box to picture box, both 0..1, y down. */
@@ -344,15 +345,16 @@ export class Stage {
       from = to;
     });
   }
-  private paint(s: Scene) {
+  private paint(s: Scene, slot?: Slot) {
     if (!this.film) { s.ink = mix({ light: 0.22, colour: [0.2, 0.2, 0.2], busy: 0, palette: [] }, 'bone', false, null); this.lastInk = s.ink; return; }
-    s.ink = this.lastInk = mix(this.under(s), s.kit.paint, s.kit.duo, this.lastInk);
+    s.ink = this.lastInk = mix(this.under(s, slot), s.kit.paint, s.kit.duo, this.lastInk);
   }
   /** What a card stands on. */
-  private under(s: Scene): Under {
-    const at = this.inPicture(s.box.x, s.box.y, s.box.w, s.box.h), e = this.eyes;
+  private under(s: Scene, slot?: Slot): Under {
+    const cx = s.box.x + s.box.w / 2, cy = s.box.y + s.box.h / 2, [ox, oy] = slot ? this.carry(s, slot)(cx, cy) : [cx, cy], mx = ox - cx, my = oy - cy;
+    const at = this.inPicture(s.box.x + mx, s.box.y + my, s.box.w, s.box.h), e = this.eyes;
     // Behind somebody, what is bright there may be them.
-    const peak = s.behind || !s.set ? 0 : Math.max(...s.set.puts.map((p, i) => { const b = inkOf(s.words[i].type!, p); return e.over(e.light, ...this.inPicture(b.x, b.y, b.w, b.h)); }));
+    const peak = s.behind || !s.set ? 0 : Math.max(...s.set.puts.map((p, i) => { const b = inkOf(s.words[i].type!, p); return e.over(e.light, ...this.inPicture(b.x + mx, b.y + my, b.w, b.h)); }));
     return { light: e.over(e.light, ...at), peak, colour: e.colour(...at), busy: e.busy(...at), palette: e.palette() };
   }
 
@@ -376,7 +378,10 @@ export class Stage {
         if (fresh) this.place(s, slot, true);
         else if (!s.dip) s.dip = this.last;
       }
-      if (cut && !reads(s.ink, this.under(s))) this.paint(s);
+      // The camera may turn from a bright sky to a dark street, and leave dark letters on it.
+      const lost = !reads(s.ink, this.under(s, slot));
+      s.hard = lost ? s.hard + dt : 0;
+      if (lost && (cut || (s.hard > 0.2 && left > 0.35))) { const was = s.ink; this.paint(s, slot); if (s.ink !== was && !cut) { s.inkWas = was; s.turned = this.last; } s.hard = 0; }
       if (s.dip && this.last - s.dip > 0.1 && s.bad) this.place(s, slot, true);
       if (s.dip && this.last - s.dip > 0.26) s.dip = 0;
     }
@@ -434,11 +439,13 @@ export class Stage {
         void i;
       });
     };
-    if (share > 0.004) s.words.forEach((w, i) => put(w, set.puts[i], i, w.quiet || (kit.duo && !w.key) ? s.ink.quiet : s.ink.main, share * dip));
+    // From one ink to another, not at a stroke.
+    const q = s.inkWas ? clamp((this.last - s.turned) / 0.28) : 1, tone = (k: 'main' | 'quiet'): RGB => (q < 1 && s.inkWas ? (s.inkWas[k].map((c, i) => c + (s.ink[k][i] - c) * q) as RGB) : s.ink[k]), main = tone('main'), quiet = tone('quiet');
+    if (share > 0.004) s.words.forEach((w, i) => put(w, set.puts[i], i, w.quiet || (kit.duo && !w.key) ? quiet : main, share * dip));
     if (layer === 'front') {
       const veil: RGB = s.ink.dark ? [1, 1, 1] : [0, 0, 0];
       s.small.forEach((w, i) => { if (s.smallPuts[i]) { put(w, s.smallPuts[i], i, veil, 0.34 * dip, true); } });
-      s.small.forEach((w, i) => { if (s.smallPuts[i]) put(w, s.smallPuts[i], i, s.ink.quiet, 0.96 * dip); });
+      s.small.forEach((w, i) => { if (s.smallPuts[i]) put(w, s.smallPuts[i], i, quiet, 0.96 * dip); });
     }
     if (this.count) g.use('word').t('sheet', 0, s.sheet).f('stage', W, H).drawMany(this.numbers, this.count);
   }
@@ -484,8 +491,8 @@ export class Stage {
       const { ink } = lead, cinema = this.o.look === 'cinema', f = this.eyes, seen = slot.shot === this.shot, at = this.inPicture(lead.box.x, lead.box.y, lead.box.w, lead.box.h);
       if (seen) this.lightHere = lerp(this.lightHere, film ? f.over(f.light, ...at) : 0.25, freshCut ? 0.001 : 0.3);
       const to = ink.dark ? { lit: 0.25, skin: 0.25, air: 0.05, shine: 0 } : ink.paint === 'glow' ? { lit: 0.12, skin: 0.12, air: 0, shine: cinema ? 0.55 : 0.85 } : ink.paint === 'tint' ? { lit: 0.45, skin: 0.22, air: 0.05, shine: 0.2 } : { lit: 0.35, skin: 0.16, air: 0.05, shine: 0.1 };
-      this.stuff = to; this.dark = ink.dark ? 1 : 0;
-      if (seen || !on) this.dim = lerp(this.dim, !on ? 0 : !film ? 0.14 : ink.dark ? 0.25 : Math.max(ink.paint === 'glow' ? 0.4 : 0, dimmed(ink, this.under(lead))) * (cinema ? 0.9 : 1), freshCut ? 0.001 : on ? 0.16 : 0.45);
+      this.stuff = to; this.dark = lerp(this.dark, ink.dark ? 1 : 0, lead.turned ? 0.08 : 0.001);
+      if (seen || !on) this.dim = lerp(this.dim, !on ? 0 : !film ? 0.14 : ink.dark ? 0.25 : Math.max(ink.paint === 'glow' ? 0.4 : 0, dimmed(ink, this.under(lead, slot))) * (cinema ? 0.9 : 1), freshCut ? 0.001 : on ? 0.16 : 0.45);
     } else this.dim = lerp(this.dim, 0, 0.3);
     this.kick *= Math.exp(-dt / 0.085);
     this.field = lerp(this.field, film ? 0 : 1, 0.6);
