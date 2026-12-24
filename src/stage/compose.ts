@@ -11,7 +11,7 @@ export interface Put { x: number; y: number; k: number }
 export interface Rect { x: number; y: number; w: number; h: number }
 /** A group of words that stand together; a card has two where somebody stands between them. */
 export interface Part extends Rect { from: number; to: number; align: 'left' | 'right' | 'center' }
-export interface Setting { puts: Put[]; parts: Part[]; size: number; behind: boolean; how: 'stack' | 'flank' | 'span' | 'foot' | 'above'; score: number; /** Share of the letters somebody stands in front of. */ lost: number }
+export interface Setting { puts: Put[]; parts: Part[]; size: number; behind: boolean; how: 'stack' | 'flank' | 'span' | 'foot' | 'above'; score: number; /** What it is worth before anybody stands in the way: its size, and the kind of place it is. */ base: number; /** Share of the letters somebody stands in front of. */ lost: number }
 
 export interface Shot {
   person: Grid; faces: Rect[]; usual: Grid;
@@ -124,7 +124,7 @@ export function onHead(s: Shot, boxes: Rect[]): number {
   }
   return most;
 }
-const union = (r: Rect[]): Rect => { const x = Math.min(...r.map((b) => b.x)), y = Math.min(...r.map((b) => b.y)); return { x, y, w: Math.max(...r.map((b) => b.x + b.w)) - x, h: Math.max(...r.map((b) => b.y + b.h)) - y }; };
+export const union = (r: Rect[]): Rect => { const x = Math.min(...r.map((b) => b.x)), y = Math.min(...r.map((b) => b.y)); return { x, y, w: Math.max(...r.map((b) => b.x + b.w)) - x, h: Math.max(...r.map((b) => b.y + b.h)) - y }; };
 const move = (p: Put[], x: number, y: number): Put[] => p.map((q) => ({ x: q.x + x, y: q.y + y, k: q.k }));
 
 /** Share of these boxes that somebody stands in. */
@@ -185,14 +185,12 @@ export function loose(s: Shot, boxes: Rect[], at: number): boolean {
   const a = union(boxes.slice(0, at)), b = union(boxes.slice(at)), x = a.x + a.w, y = Math.min(a.y, b.y), gap = { x, y, w: b.x - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
   return gap.w > 0 && onBody(s, [gap]) < 0.12 && onFace(s, [gap]) < 0.1;
 }
-/** Words laid a moment ago are left where they are, though the eyes think better of it: a hop on top of a hop is a flicker. */
-export const settled = (now: number, laid: number): boolean => now - laid > 0.4;
-/** What is done about it within a shot, after so many seconds of it. A line that jumps is worse than a word hidden for a moment by somebody passing:
- *  it waits; then steps in front of them, once, if it is not a face it would cover; and moves only if that can't be done. */
-export function remedy(s: Standing, bad: number, moves: number, left: number, stepped: boolean): 'stay' | 'front' | 'move' {
+/** What is done about it within a shot, after so many seconds of it. Words that are up are never moved: a line that jumps is worse than a word hidden
+ *  for a moment by somebody passing. They wait; step in front of them, once, if it is not a face they would cover; and if that can't be done, end. */
+export function remedy(s: Standing, bad: number, stepped: boolean): 'stay' | 'front' | 'part' {
   const face = s.behind && s.mayHide ? s.bare > 0.1 : s.face > 0.08, grave = face || s.lost > 0.45;
-  if (s.behind && !stepped && !s.near && s.head < 0.1) return bad > 0.35 && left > 0.5 ? 'front' : 'stay';
-  return bad > (grave ? 0.2 : 0.5) + moves * 0.6 && left > (face ? 0.4 : grave ? 0.8 : 1.1) && moves < 3 ? 'move' : 'stay';
+  if (s.behind && !stepped && !s.near && s.head < 0.1) return bad > 0.35 ? 'front' : 'stay';
+  return bad > (grave ? 0.5 : 1.2) ? 'part' : 'stay';
 }
 
 /** The free stretches of the frame, left to right: columns nobody stands in, px. */
@@ -209,15 +207,18 @@ export function gaps(s: Shot, f: Rect): { from: number; to: number; leftOf: bool
   return out;
 }
 
-export function compose(s: Shot, a: Want): Setting {
+/** The best place for now, by what is seen now. */
+export const compose = (s: Shot, a: Want): Setting => settings(s, a).reduce((b, t) => (t.score > b.score ? t : b));
+/** Every way of setting the words into the shot. */
+export function settings(s: Shot, a: Want): Setting[] {
   const f = a.frame, mx = Math.max(f.w * 0.045, (f.w - f.h * 2.3) / 2), my = f.h * 0.09, tries: Setting[] = [];
   const safe: Rect = { x: f.x + mx, y: f.y + my, w: f.w - 2 * mx, h: f.h - 2 * my - a.beneath };
   const free = gaps(s, f), someone = free.length === 0 || free.some((g) => g.leftOf || g.rightOf);
   /** Bigger is better, up to a point, and too small is no good at all. */
   const size = (k: number) => 0.62 * Math.min(0, Math.log2(k / a.tall)) - (k < a.least ? 2.2 * Math.log2(a.least / k) : 0);
   const add = (puts: Put[], parts: Part[], k: number, how: Setting['how'], bonus: number, o: { front?: boolean; far?: boolean } = {}) => {
-    const j = judge(s, a, puts, o);
-    tries.push({ puts, parts, size: k, how, behind: j.behind, lost: j.lost, score: j.score + size(k) + bonus });
+    const j = judge(s, a, puts, o), base = size(k) + bonus;
+    tries.push({ puts, parts, size: k, how, behind: j.behind, lost: j.lost, score: j.score + base, base });
   };
   const whole = (st: Stack, x: number, y: number, align: Part['align']): [Put[], Part[]] => [move(st.puts, x, y), [{ x, y, w: st.w, h: st.h, from: 0, to: a.words.length, align }]];
   const floor = f.h * 0.036;
@@ -227,7 +228,7 @@ export function compose(s: Shot, a: Want): Setting {
   if (a.alone) {
     const room = a.beside ? { x: f.x + f.w * 0.53, w: f.w * 0.41 } : { x: f.x + f.w * 0.1, w: f.w * 0.8 }, st = set(room.w, f.h * 0.62, a.beside ? 'left' : 'center', a.tall * 1.15)!;
     const [puts, parts] = whole(st, a.beside ? room.x : f.x + (f.w - st.w) / 2, f.y + (f.h - st.h - a.beneath) / 2, a.beside ? 'left' : 'center');
-    return { puts, parts, size: st.size, behind: false, how: 'stack', score: 0, lost: 0 };
+    return [{ puts, parts, size: st.size, behind: false, how: 'stack', score: 0, base: 0, lost: 0 }];
   }
 
   // Beside somebody: as large as the room there, the end of it just behind them.
@@ -288,5 +289,5 @@ export function compose(s: Shot, a: Want): Setting {
   const row = set(safe.w * 0.9, f.h * 0.085, 'center', a.tall, 1);
   if (row) for (const x of [0.5, 0, 1]) { const [puts, parts] = whole(row, safe.x + (safe.w - row.w) * x, f.y + f.h * 0.95 - a.beneath - row.h, 'center'); add(puts, parts, row.size, 'foot', -0.5 - (x === 0.5 ? 0 : 0.06), { front: true }); }
 
-  return tries.reduce((b, t) => (t.score > b.score ? t : b));
+  return tries;
 }

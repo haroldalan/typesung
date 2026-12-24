@@ -12,7 +12,7 @@ import { units } from '../stage/director';
 import type { Look, Song } from '../stage/types';
 import { DIARY, note } from '../shared/diary';
 import { Controls } from './controls';
-import { DEFAULTS, handOf, load, nudgeOf, oursOn, paintedOn, refusedOf, save, saveHand, saveNudge, saveOurs, savePainted, saveRefused, saveSure, sureOf, type Settings } from './settings';
+import { DEFAULTS, filmOf, handOf, load, nudgeOf, oursOn, paintedOn, refusedOf, save, saveFilm, saveHand, saveNudge, saveOurs, savePainted, saveRefused, saveSure, sureOf, type Settings } from './settings';
 import type { FromPopup, Status } from '../shared/status';
 import type { Align } from '../shared/align';
 import { laid, shiftAt } from '../shared/byhand';
@@ -90,6 +90,9 @@ export class Session {
     void chrome.runtime.sendMessage({ type: 'here' }).catch(() => {});
     setInterval(() => this.lookAtPicture(), 700);
     setInterval(() => this.lookForWords(), 150);
+    setInterval(() => this.keepFilm(), 20_000);
+    document.addEventListener('pause', () => this.keepFilm(), true);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.keepFilm(); });
     if (DIARY) this.keepDiary();
     if (import.meta.env.MODE === 'devkit') setInterval(() => { const shift = Number(document.documentElement.dataset.lvShift ?? 0); if (this.stage && shift) this.stage.offset = -shift; document.documentElement.dataset.lvPeek = JSON.stringify(this.peek()); }, 200);
     void this.arrive();
@@ -294,17 +297,21 @@ export class Session {
     this.raising = true;
     const run = this.run, found = this.found;
     const named = readTitle(this.info.title, this.info.author);
+    const record = await filmOf(this.info.id).catch(() => null);
+    if (run !== this.run) { this.raising = false; return; }
     const song: Song = { id: this.info.id, title: found.title, artist: found.artist, lines: found.lines, picture: named.written ? 'written' : named.audio ? 'still' : 'film' };
     try {
       await loadFonts(`${song.title} ${song.artist} ${song.lines.map((l) => l.text + (l.romanized ?? '')).join(' ')}`, (f) => chrome.runtime.getURL(`/fonts/${f}` as any));
       if (run !== this.run || this.stage || !this.settings.on || this.ad()) return;
       this.guessedStill = false;
-      const stage: Stage = this.stage = new Stage({ host: this.player!, video, song, look, main: this.settings.main, second: this.settings.readings, matteUrl: chrome.runtime.getURL('/matte.html'), facesUrl: chrome.runtime.getURL('/faces.html' as any), before: this.player!.querySelector('.html5-video-container')?.nextSibling, onDead: () => { note('the stage died'); if (this.stage !== stage) return; this.stage = null; document.documentElement.classList.remove('lv-live'); } });
+      const stage: Stage = this.stage = new Stage({ host: this.player!, video, song, look, record, main: this.settings.main, second: this.settings.readings, matteUrl: chrome.runtime.getURL('/matte.html'), facesUrl: chrome.runtime.getURL('/faces.html' as any), before: this.player!.querySelector('.html5-video-container')?.nextSibling, onDead: () => { note('the stage died'); if (this.stage !== stage) return; this.stage = null; document.documentElement.classList.remove('lv-live'); } });
       this.stage.offset = this.nudge;
       document.documentElement.classList.add('lv-live');
     } catch (e) { console.warn('[lyric video] the stage could not start:', e); note('the stage could not start', { error: String((e as Error)?.stack ?? e) }); this.stage = null; } finally { this.raising = false; }
   }
-  private lower() { document.documentElement.classList.remove('lv-live'); const s = this.stage; this.stage = null; this.watch = null; void s?.leave(); }
+  /** What was seen is kept for the next time, now and then and when the song stops. */
+  private keepFilm() { const s = this.stage; if (s?.record.fresh && s.song.picture === 'film') void saveFilm(s.song.id, s.record).catch(() => {}); }
+  private lower() { this.keepFilm(); document.documentElement.classList.remove('lv-live'); const s = this.stage; this.stage = null; this.watch = null; void s?.leave(); }
 
   /** A "video" that never moves is a cover: it gets a scene of its own. */
   private lookAtPicture() {

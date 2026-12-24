@@ -1,6 +1,7 @@
 import type { Look } from '../stage/types';
 import type { Main } from '../stage/mainline';
 import type { Marks } from '../shared/refused';
+import { packed, unpacked, type Film } from '../stage/record';
 export interface Settings { on: boolean; /** The listener was told what is sent to find lyrics, and said yes. Until then nothing is. */ agreed: boolean; look: 'auto' | Look; /** Which writing of a line in another script is large. */ main: Main; /** The other one, small beneath it. */ readings: boolean; /** Ask YouTube Music, with the listener's sign-in, how a video lines up with its song. */ exact: boolean }
 /** The test build has said yes already: its tools have nobody to press the button. */
 export const DEFAULTS: Settings = { on: true, agreed: import.meta.env.MODE === 'devkit', look: 'auto', main: 'original', readings: true, exact: true };
@@ -23,3 +24,15 @@ export const saveHand = (id: string, v: number | null) => (v !== null ? chrome.s
 /** Videos the listener said are songs, though they don't look like one. */
 export async function sureOf(id: string): Promise<boolean> { return !!(await chrome.storage.local.get(`song:${id}`))[`song:${id}`]; }
 export const saveSure = (id: string) => chrome.storage.local.set({ [`song:${id}`]: true });
+/** What was seen of a video, for the next time it plays: the last watched stay, as many as there is room for. */
+const ROOM = 6_000_000;
+type Shelf = { id: string; size: number }[];
+export async function filmOf(id: string): Promise<Film | null> { const s = (await chrome.storage.local.get(`film:${id}`))[`film:${id}`]; if (typeof s !== 'string') return null; try { return await unpacked(s); } catch { return null; } }
+export async function saveFilm(id: string, film: Film): Promise<void> {
+  film.fresh = false;
+  const text = await packed(film), { films = [] } = (await chrome.storage.local.get('films')) as { films?: Shelf }, shelf = [{ id, size: text.length }, ...films.filter((f) => f.id !== id)];
+  if (text.length > ROOM / 3) return;
+  let all = 0; const stay = shelf.filter((f) => (all += f.size) <= ROOM), go = shelf.filter((f) => !stay.includes(f));
+  if (go.length) await chrome.storage.local.remove(go.map((f) => `film:${f.id}`));
+  await chrome.storage.local.set({ [`film:${id}`]: text, films: stay });
+}

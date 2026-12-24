@@ -2,7 +2,7 @@
 // camera moves, and when the film cuts.
 import { Flashes } from './flash';
 import { hsl, strongest } from './colour';
-import { grid, headsOf, over, type Box, type Grid, dropped, alike, anotherShot } from './grid';
+import { grid, headsOf, over, type Box, type Grid, dropped, alike, anotherShot, busyIn, colourIn } from './grid';
 import { STILL, TH, Tracker, TW, type Cam } from './track';
 
 export const GW = 32;
@@ -221,21 +221,10 @@ export class Eyes {
   /** The strongest colours of this very shot, each at least a sixth of the wheel from the ones before it: hue 0..360, how much of the picture shows it, 0..1. */
   palette(): { h: number; much: number }[] { return strongest(this.colours); }
   /** The mean colour of a box of the picture. */
-  colour(x: number, y: number, w: number, h: number): [number, number, number] {
-    let r = 0, g = 0, b = 0, n = 0;
-    for (let j = Math.max(0, Math.floor(y * GH)); j < Math.min(GH, Math.ceil((y + h) * GH)); j++) for (let i = Math.max(0, Math.floor(x * GW)); i < Math.min(GW, Math.ceil((x + w) * GW)); i++) { const k = (j * GW + i) * 3; r += this.colours[k]; g += this.colours[k + 1]; b += this.colours[k + 2]; n++; }
-    return n ? [r / n, g / n, b / n] : [0, 0, 0];
-  }
+  colour(x: number, y: number, w: number, h: number): [number, number, number] { return colourIn(this.colours, GW, GH, x, y, w, h); }
 
   /** Mean of a grid over a box of the picture (0..1, y down). */
   over(g: Grid, x: number, y: number, w: number, h: number): number { return over(g, x, y, w, h); }
   /** How busy a box is: neighbouring cells that differ. */
-  busy(x: number, y: number, w: number, h: number): number {
-    const l = this.light.data;
-    const x0 = Math.max(0, Math.floor(x * GW)), x1 = Math.min(GW - 2, Math.ceil((x + w) * GW) - 1);
-    const y0 = Math.max(0, Math.floor(y * GH)), y1 = Math.min(GH - 2, Math.ceil((y + h) * GH) - 1);
-    let s = 0, n = 0;
-    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const k = j * GW + i; s += Math.abs(l[k] - l[k + 1]) + Math.abs(l[k] - l[k + GW]); n++; }
-    return n ? s / n : 0;
-  }
+  busy(x: number, y: number, w: number, h: number): number { return busyIn(this.light, x, y, w, h); }
 }

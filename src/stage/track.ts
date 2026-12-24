@@ -14,6 +14,21 @@ export const apply = (m: Cam, x: number, y: number): [number, number] => { const
 export const chain = (a: Cam, b: Cam): Cam => { const [x, y] = apply(b, a.x, a.y); return { x, y, s: a.s * b.s, r: a.r + b.r }; };
 export const back = (m: Cam): Cam => { const s = 1 / m.s, r = -m.r, c = Math.cos(r) * s, n = Math.sin(r) * s; return { x: -(c * m.x - n * m.y), y: -(n * m.x + c * m.y), s, r }; };
 
+interface Frame { x: number; y: number; w: number; h: number }
+/** Moves a point of a card (`b`: its box) as the camera has moved the scene since the card was set (`m`), but never quite out of the picture.
+ *  `whole`: the picture on the stage; `bare`: the part of it words may stand in, without black bars. */
+export function carried(b: Frame, m: Cam, whole: Frame, bare: Frame, W: number, H: number): (x: number, y: number) => [number, number] {
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, P = whole.h, X = whole.x + whole.w / 2, Y = whole.y + whole.h / 2;
+  const [u, v] = apply(m, (cx - X) / P, (cy - Y) / P), dx = u * P + X - cx, dy = v * P + Y - cy;
+  // No nearer to the camera than it still fits, and never out over the edge of the picture; it grows a little while it stands, too.
+  const z = Math.min(Math.exp(0.42 * Math.tanh(Math.log(m.s) / 0.42)), Math.max(1, (bare.w * 0.94) / b.w)), r = 0.16 * Math.tanh(m.r / 0.16), c = Math.cos(r) * z, n = Math.sin(r) * z;
+  const w = (b.w / 2) * z * 1.04 + W * 0.01, h = (b.h / 2) * z * 1.04;
+  // Easy at first, then ever stiffer towards the edge; what grows beside the edge is pushed in by it.
+  const held = (d: number, less: number, more: number) => { const room = Math.max(H * 0.012, d > 0 ? more : less); return less + more < 0 ? (more - less) / 2 : Math.max(-less, Math.min(more, room * Math.tanh(d / room))); };
+  const hx = held(dx, cx - w - bare.x, bare.x + bare.w - cx - w), hy = held(dy, cy - h - bare.y, bare.y + bare.h - cy - h);
+  return (x, y) => [cx + hx + c * (x - cx) - n * (y - cy), cy + hy + n * (x - cx) + c * (y - cy)];
+}
+
 interface Level { d: Float32Array; w: number; h: number }
 function pyramid(d: Float32Array): Level[] {
   const out: Level[] = [{ d, w: TW, h: TH }];

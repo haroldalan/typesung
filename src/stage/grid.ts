@@ -103,3 +103,17 @@ export function each(faces: Box[]): Box[] {
   }
   return out;
 }
+
+/** The mean colour of a box of the picture; `c`: red, green, blue, cell by cell. */
+export function colourIn(c: ArrayLike<number>, W: number, H: number, x: number, y: number, w: number, h: number): [number, number, number] {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let j = Math.max(0, Math.floor(y * H)); j < Math.min(H, Math.ceil((y + h) * H)); j++) for (let i = Math.max(0, Math.floor(x * W)); i < Math.min(W, Math.ceil((x + w) * W)); i++) { const k = (j * W + i) * 3; r += c[k]; g += c[k + 1]; b += c[k + 2]; n++; }
+  return n ? [r / n, g / n, b / n] : [0, 0, 0];
+}
+/** How busy a box is: neighbouring cells that differ. */
+export function busyIn({ data: l, w: W, h: H }: Grid, x: number, y: number, w: number, h: number): number {
+  const x0 = Math.max(0, Math.floor(x * W)), x1 = Math.min(W - 2, Math.ceil((x + w) * W) - 1), y0 = Math.max(0, Math.floor(y * H)), y1 = Math.min(H - 2, Math.ceil((y + h) * H) - 1);
+  let s = 0, n = 0;
+  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const k = j * W + i; s += Math.abs(l[k] - l[k + 1]) + Math.abs(l[k] - l[k + W]); n++; }
+  return n ? s / n : 0;
+}

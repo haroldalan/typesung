@@ -35,6 +35,7 @@ Like any web request, each one shows your IP address to the service that receive
 |:---|:---|:---|
 | Your settings: whether you said yes, on or off, look, main line, the line beneath it and Exact timing | Your browser's sync storage, which your browser may copy to your other devices | Until you remove the extension |
 | Lyrics found, by video id | This device | A month; a video with no lyrics, a day. About 300 songs at most, the oldest leaving first. Older ones may be shown if the databases can't be reached |
+| For songs you have watched with lyrics on, a rough map of the picture, by video id: when it cuts, where people and faces are, how light it is and what colour. It holds no picture and tells nobody apart. It is used to place the words better the next time | This device | About 6 MB at most, the oldest leaving first |
 | The timing you set for a video, where you said its song begins, lyrics you said were not the song's, videos you said are songs, videos that have their own lyrics, and those you wanted our words on | This device | Until you undo them or remove the extension |
 
 Removing the extension removes what is on the device.

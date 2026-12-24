@@ -17,6 +17,8 @@ export interface Card {
   timed: boolean;
   /** Nothing follows for a while. */
   rest: boolean;
+  /** It ends on a cut of the film, and is gone with the shot. */
+  ends?: boolean;
 }
 
 /** Seconds a card's words come before they are sung: the eye needs longer than the ear. */
@@ -129,4 +131,13 @@ export function cards(id: string, lines: Line[], loud: boolean[], look: Look): C
     c.rest = (next?.in ?? Infinity) - c.out > 0.5;
   });
   return out;
+}
+
+/** A card in two, as an editor cuts a line: the words before number `k` end at `t`, with the shot; the rest come after it, in a place of their own. */
+export function parted(c: Card, k: number, t: number, ends = true): [Card, Card] {
+  const from = c.words[k].start - 0.01, late = (at: number) => Math.max(at, t + LEAD), rest = c.words.slice(k).map((w) => ({ ...w, start: late(w.start), end: Math.max(w.end, late(w.start) + 0.1) }));
+  return [
+    { ...c, words: c.words.slice(0, k), under: c.under.filter((u) => u.at < from), out: t, rest: false, ends },
+    { ...c, id: `${c.id}/${k}`, words: rest, under: c.under.filter((u) => u.at >= from).map((u) => ({ ...u, at: late(u.at) })), in: rest[0].start - LEAD, out: Math.max(c.out, rest[rest.length - 1].start + 0.3) },
+  ];
 }
