@@ -295,7 +295,7 @@ export class Stage {
     const c = this.crop();
     return [c[0] + (x / this.W) * c[2], c[1] + (y / this.H) * c[3], (w / this.W) * c[2], (h / this.H) * c[3]];
   };
-  private look_(): Shot { const e = this.eyes; return { person: e.person, faces: e.found, usual: e.usual, busy: (...b) => e.busy(...b), toPicture: this.inPicture }; }
+  private look_(): Shot { const e = this.eyes; return { person: e.person, faces: e.found, heads: e.guessed, usual: e.usual, busy: (...b) => e.busy(...b), toPicture: this.inPicture }; }
 
   private wants(s: Scene): Want {
     const { H, eyes } = this, { card, kit } = s, frame = this.frame('words'), scale = Math.min(1, (frame.w / frame.h) / 1.5), title = card.line < 0;

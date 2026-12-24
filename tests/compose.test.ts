@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compose, inkOf, onFace, stack, type Rect, type Shot, type Type, type Want } from '../src/stage/compose';
-import { grid, type Grid } from '../src/stage/grid';
+import { grid, headsOf, type Grid } from '../src/stage/grid';
 
 const W = 1600, H = 900;
 const word = (n: number, o: Partial<Type> = {}): Type => ({ left: 0, right: n * 0.5, up: 1, down: 0, n, light: false, key: false, rel: 1, space: 0.25, ...o });
@@ -33,4 +33,18 @@ describe('compose', () => {
 });
 describe('stack', () => {
   it('fills its box and stays in it', () => { const s = stack([word(4), word(7), word(3)], 800, 500, 400, { lead: 0.15, hang: false, align: 'left', step: false })!; expect(s.w).toBeLessThanOrEqual(801); expect(s.h).toBeLessThanOrEqual(501); expect(Math.max(s.w / 800, s.h / 500)).toBeGreaterThan(0.95); });
+});
+describe('heads', () => {
+  const figure = (g: Grid, x: number, top: number, size: number) => { for (let y = top; y < g.h; y++) { const half = y < top + size * 1.2 ? size / 2 : size * 1.2; for (let i = Math.round(x - half); i < Math.round(x + half); i++) if (i >= 0 && i < g.w) g.data[y * g.w + i] = 1; } };
+  it('finds one for each figure, at its top', () => {
+    const g = grid(64, 36); figure(g, 12, 12, 4); figure(g, 32, 6, 6); figure(g, 52, 14, 4);
+    const h = headsOf(g); expect(h.length).toBe(3);
+    expect(h[1].x * 64).toBeCloseTo(29, 0); expect(h[1].y * 36).toBe(6); expect(h[1].w * 64).toBeCloseTo(6, 0);
+  });
+  it('makes none of an empty frame, nor of a figure cut off above', () => { expect(headsOf(grid(64, 36))).toEqual([]); const g = grid(64, 36); figure(g, 30, 0, 12); expect(headsOf(g)).toEqual([]); });
+  it('is kept clear of by words in front, though no face was found', () => {
+    const s = shot([[0.44, 0.56, 0.4]]); const heads = [{ x: 0.47, y: 0.4, w: 0.06, h: 0.13 }];
+    const a = want({ mayHide: false, tall: 330 }), all = boxes(a, compose({ ...s, heads }, a));
+    const hit = all.some((b) => b.x < 0.53 * W && b.x + b.w > 0.47 * W && b.y < 0.53 * H && b.y + b.h > 0.4 * H); expect(hit).toBe(false);
+  });
 });

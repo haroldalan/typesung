@@ -15,6 +15,8 @@ export interface Setting { puts: Put[]; parts: Part[]; size: number; behind: boo
 
 export interface Shot {
   person: Grid; faces: Rect[]; usual: Grid;
+  /** Heads known only from an outline. */
+  heads?: Rect[];
   busy(x: number, y: number, w: number, h: number): number;
   /** Stage px to the picture's 0..1. */
   toPicture(x: number, y: number, w: number, h: number): [number, number, number, number];
@@ -99,7 +101,18 @@ export function onFace(s: Shot, boxes: Rect[], grow = 0): number {
     const x = f.x - f.w * (0.05 + grow), y = f.y - f.h * (0.3 + grow), w = f.w * (1.1 + 2 * grow), h = f.h * (1.35 + 2 * grow);
     let on = 0;
     for (const [bx, by, bw, bh] of at) on += Math.max(0, Math.min(x + w, bx + bw) - Math.max(x, bx)) * Math.max(0, Math.min(y + h, by + bh) - Math.max(y, by));
-    most = Math.max(most, Math.min(1, on / (w * h)) * Math.min(1, Math.max(0, (f.h - 0.035) / 0.05)));
+    most = Math.max(most, Math.min(1, on / (w * h)) * Math.min(1, Math.max(0, (f.h - 0.02) / 0.045)));
+  }
+  return most;
+}
+/** The same for the heads told from outlines, which may be a raised hand. */
+function onHead(s: Shot, boxes: Rect[]): number {
+  let most = 0;
+  for (const f of s.heads ?? []) {
+    if (f.h < 0.05) continue;
+    let on = 0;
+    for (const b of boxes) { const [bx, by, bw, bh] = s.toPicture(b.x, b.y, b.w, b.h); on += Math.max(0, Math.min(f.x + f.w, bx + bw) - Math.max(f.x, bx)) * Math.max(0, Math.min(f.y + f.h, by + bh) - Math.max(f.y, by)); }
+    most = Math.max(most, Math.min(1, on / (f.w * f.h)));
   }
   return most;
 }
@@ -122,7 +135,7 @@ export function judge(s: Shot, a: Want, puts: Put[], opts: { front?: boolean; fa
   if (behind) score += (lost > 0.015 ? 0.42 - lost * 1.7 : 0) - Math.max(0, soon - lost - 0.15) * 0.8;
   else {
     const body = boxes.reduce((n, b) => n + over(s.person, ...s.toPicture(b.x, b.y, b.w, b.h)) * b.w * b.h, 0) / boxes.reduce((n, b) => n + b.w * b.h, 0);
-    score -= body * 1.5 + onFace(s, boxes, 0.08) * 14;
+    score -= body * 1.5 + onFace(s, boxes, 0.08) * 14 + onHead(s, boxes) * 1.2;
     score -= Math.max(0, soon - 0.12) * 1.2;
   }
   score -= s.busy(...s.toPicture(all.x, all.y, all.w, all.h)) * 1.1;

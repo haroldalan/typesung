@@ -14,3 +14,32 @@ export function over(g: Grid, x: number, y: number, w: number, h: number): numbe
   }
   return all ? sum / all : 0;
 }
+
+export interface Box { x: number; y: number; w: number; h: number }
+/** Where the heads of the figures in a mask must be, in shares of the picture: the tops of its outline, each as wide as it is just below. A figure the frame cuts off has none to show. */
+export function headsOf(g: Grid): Box[] {
+  const { data: d, w: W, h: H } = g, tops: number[] = [], out: Box[] = [], on = (x: number, y: number) => x >= 0 && x < W && y < H && d[y * W + x] >= 0.5;
+  for (let x = 0; x < W; x++) { let y = 0; while (y < H && !(on(x, y) && on(x, y + 1) && on(x, y + 2))) y++; tops.push(y); }
+  for (let x = 0; x < W; x++) {
+    const y = tops[x];
+    if (y < 1 || y > H - 5) continue;
+    // A top: the ground falls away on both sides before it rises again.
+    let a = x, b = x;
+    while (b + 1 < W && tops[b + 1] === y) b++;
+    const falls = (from: number, by: number) => { for (let i = from + by; i >= 0 && i < W; i += by) { if (tops[i] < y) return false; if (tops[i] >= y + 2) return true; } return true; };
+    if (falls(a, -1) && falls(b, 1)) {
+      const mid = (a + b) >> 1;
+      let wide = 0, left = mid, deep = 1;
+      for (; deep < H - y; deep++) {
+        let l = mid, r = mid; if (!on(mid, y + deep)) break;
+        while (on(l - 1, y + deep)) l--; while (on(r + 1, y + deep)) r++;
+        wide = r - l + 1; left = l;
+        if (deep >= wide * 0.6) break;
+      }
+      // Wider than any head: a back, a crowd grown together, or a hand before the lens.
+      if (wide >= 2 && wide <= W * 0.34) out.push({ x: left / W, y: y / H, w: wide / W, h: Math.min(H - y, Math.max(2, wide * 1.25)) / H });
+    }
+    x = b;
+  }
+  return out;
+}

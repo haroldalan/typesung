@@ -1,7 +1,7 @@
 // What the stage knows about the picture: where the people are, how bright each part is, its colours, how the
 // camera moves, and when the film cuts.
 import { hsl, toHsl } from './colour';
-import { grid, over, type Grid } from './grid';
+import { grid, headsOf, over, type Box, type Grid } from './grid';
 import { STILL, TH, Tracker, TW, type Cam } from './track';
 
 export const GW = 32;
@@ -24,6 +24,8 @@ export class Eyes {
   /** How bright each part has been lately. */
   bright: Grid = grid(GW, GH);
   found: Face[] = [];
+  /** Heads told from the outlines alone, where no face was found: far off, in the dark, or turned away. */
+  guessed: Box[] = [];
   private foundAt = -10;
   /** Somebody is looking for faces; without that the outline has to do. */
   private looking = false;
@@ -82,10 +84,11 @@ export class Eyes {
     this.heads();
   }
   /** Another shot: the last one's faces are nobody's. */
-  forget() { this.found = []; this.foundAt = -10; this.face.data.fill(0); }
+  forget() { this.found = []; this.guessed = []; this.foundAt = -10; this.face.data.fill(0); }
 
   private heads() {
     const g = this.face.data, p = this.person.data;
+    this.guessed = headsOf(this.person).filter((b) => !this.found.some((f) => b.x < f.x + f.w && b.x + b.w > f.x && b.y < f.y + f.h && b.y + b.h > f.y - f.h * 0.4));
     g.fill(0);
     // A figure with no face found may be turned away: the top of its outline, unless the frame cuts it off there.
     for (let x = 0; x < PW; x++) for (let y = this.looking ? 1 : 0; y < PH; y++) {
