@@ -6,7 +6,7 @@ import puppeteer from 'puppeteer-core';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [what, outDir, ...only] = process.argv.slice(2), out = path.resolve(outDir), root = path.resolve(import.meta.dirname, '../..'), build = path.join(root, '.output/chrome-mv3-devkit');
 const SECS = +(process.env.SECS ?? 10), wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const songs = JSON.parse(fs.readFileSync(path.join(root, 'tools/score/songs.json'), 'utf8')).filter((s) => !only.length || only.includes(s.id));
+const songs = JSON.parse(fs.readFileSync(path.join(root, process.env.SONGS ?? 'tools/score/songs.json'), 'utf8')).filter((s) => !only.length || only.includes(s.id));
 const read = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null);
 fs.mkdirSync(path.join(out, 'raw'), { recursive: true });
 

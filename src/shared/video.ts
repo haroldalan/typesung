@@ -18,7 +18,7 @@ export interface Found {
   title: string; artist: string;
   lines: Line[];
   /** How the times are known to fit this video. */
-  fit: 'video' | 'aligned' | 'length' | 'captions' | 'captions-text' | /** The listener said where it begins. */ 'hand';
+  fit: 'video' | 'aligned' | /** By what SponsorBlock's volunteers marked as not music. */ 'marked' | 'length' | 'captions' | 'captions-text' | /** The listener said where it begins. */ 'hand';
   credit: Credit | null;
 }
 export type Answer = { found: Found; /** A site did not answer: another copy may be better. */ unsure?: boolean } | { needsCaptions: true } | { /** How the video lines up with its song, if YouTube Music will say. */ needsAlign: true } | { none: string; /** The song's lyrics all the same, timed to another cut: only where it begins is not known. */ offer?: Found; /** A site did not answer: worth asking again. */ unsure?: boolean };

@@ -52,3 +52,14 @@ it('knows a video with the words already in it by its title', () => {
   for (const t of ['PAPER MOON (with A Singer) | A Band | Some Line Of It Lyrical', 'Paper Moon - Lyrical Video | Some Film', 'Paper Moon Lyric Video', 'Paper Moon (Lyrics)', 'Lyrical: Paper Moon | Some Film']) expect(readTitle(t, 'Some TV').written, t).toBe(true);
   for (const t of ['Paper Moon Video Song | Some Film', 'Paper Moon (Official Video)']) expect(readTitle(t, 'Some TV').written, t).toBe(false);
 });
+
+describe('titles as the big film labels write them', () => {
+  const first = (t: string, by = 'Some Label') => readTitle(t, by).names[0];
+  it('lose the words that hang on the name', () => {
+    for (const t of ['Paper Moon Song | A Singer | A Film', 'Paper Moon Lyrical Video | A Film | A Singer', 'PAPER MOON Title Song FULL VIDEO | A Star', 'Official Video: Paper Moon Song | A Singer', 'Lyrical: Paper Moon | A Film']) expect(first(t).title.toLowerCase(), t).toBe('paper moon');
+    expect(readTitle('A Singer - Your Song (Official Video)', 'A Singer').names[0].title).toBe('Your Song');
+  });
+  it('may name the singer after a bracket', () => { for (const t of ['Paper Moon (Full Song) A Singer | Some Label', 'Paper Moon (Official Video) A Singer | Some Beats', 'Paper Moon ( Latest Punjabi Song 2024 ) A Singer']) expect(first(t), t).toMatchObject({ title: 'Paper Moon', artists: expect.arrayContaining(['A Singer']) }); });
+  it('may give the name in two scripts', () => expect(readTitle('Mayavi \u0cae\u0cbe\u0caf\u0cbe\u0cb5\u0cbf | A Singer', 'Some Label').names.map((n) => n.title)).toEqual(expect.arrayContaining(['Mayavi', '\u0cae\u0cbe\u0caf\u0cbe\u0cb5\u0cbf'])));
+  it('an album called a tour is no concert', () => { expect(readTitle('A Singer - Paper Moon | EL TOUR DEL MUNDO (Official Video)', 'A Singer').altered).toBe(false); expect(readTitle('A Singer - Paper Moon (World Tour)', 'A Singer').altered).toBe(true); });
+});

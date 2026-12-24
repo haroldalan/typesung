@@ -165,3 +165,31 @@ describe('the singer on the title card', () => {
   });
   it('is left alone when it is tidy', () => { for (const a of ['A Singer & Second', 'AC/DC', 'Tyler, The Creator', 'Paper Lanterns']) expect(singer(a, 'Paper Lanterns')).toBe(a); });
 });
+
+describe('a video that is more than its song', () => {
+  /** Somebody marked these parts of the video as not music. */
+  const marked = (...parts: [number, number][]) => { const f = globalThis.fetch; vi.stubGlobal('fetch', async (u: string, o?: RequestInit) => u.includes('sponsor.ajay.app')
+    // Whatever video is asked about: every id the test may be at.
+    ? new Response(JSON.stringify(Array.from({ length: n + 2 }, (_, i) => ({ videoID: `v${i}`, segments: parts.map((segment) => ({ segment, category: 'music_offtopic', actionType: 'skip', videoDuration: 0 })) })))) : f(u, o)); };
+  const copy = (duration: number) => async () => new Response(JSON.stringify([{ trackName: 'Paper Lanterns', artistName: 'The Test Pattern', duration, syncedLyrics: lrc }]));
+  const nothing = async () => none();
+  it('has its lyrics moved past the scene before it', async () => {
+    sites(copy(180), nothing); marked([0, 20]);
+    const a: any = await find(info(), null); expect(a.found.fit).toBe('marked'); expect(a.found.lines[0].start).toBeCloseTo(30, 1);
+  });
+  it('and past one in the middle, with nothing over it', async () => {
+    sites(copy(180), nothing); marked([25, 45]);
+    const a: any = await find(info(), null), at = a.found.lines.map((l: any) => l.start); expect(at.slice(0, 5)).toEqual([10, 14, 18, 22, 46]); expect(a.found.lines[3].end).toBeLessThanOrEqual(25);
+  });
+  it('is believed over a copy that is as long as the video', async () => { sites(async () => new Response(JSON.stringify([200, 180].map((duration) => ({ trackName: 'Paper Lanterns', artistName: 'The Test Pattern', duration, syncedLyrics: lrc })))), nothing); marked([0, 20]); const a: any = await find(info(), null); expect(a.found.lines[0].start).toBeCloseTo(30, 1); });
+  it('but not for a second of silence', async () => { sites(copy(200), nothing); marked([0, 1.4]); const a: any = await find(info(), null); expect(a.found.fit).toBe('length'); expect(a.found.lines[0].start).toBe(10); });
+  it('nor where the marked part is on the record', async () => { sites(copy(200), nothing); marked([0, 5]); const a: any = await find(info(), null); expect(a.found.lines[0].start).toBe(10); });
+  it('is left alone when no copy is as long as what is left', async () => { sites(copy(150), nothing); marked([0, 20]); const a: any = await find(info(), null); expect(a.found).toBeUndefined(); expect(a.offer).toBeDefined(); });
+  it('the site is not told which video it is', async () => { const urls: string[] = [], i = info(); vi.stubGlobal('fetch', async (u: string) => { urls.push(u); return none(); }); await find(i, null); const u = urls.find((x) => x.includes('sponsor.ajay.app'))!; expect(new URL(u).pathname).toMatch(/\/[0-9a-f]{5}$/); expect(u).not.toContain(i.id); });
+});
+
+it('an official remix fits a copy that is one too, never the song as it was', async () => {
+  const v = () => ({ ...info(), title: 'The Test Pattern - Paper Lanterns (Remix) (Official Video)' }), of = (trackName: string) => async () => new Response(JSON.stringify([{ trackName, artistName: 'The Test Pattern', duration: 200, syncedLyrics: lrc }]));
+  sites(of('Paper Lanterns (Remix)'), async () => none()); expect(((await find(v(), null)) as any).found?.fit).toBe('length');
+  sites(of('Paper Lanterns'), async () => none()); expect(((await find(v(), null)) as any).found).toBeUndefined();
+});

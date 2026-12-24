@@ -14,7 +14,7 @@ Finding faces means finding where a face is. Nobody is recognised.
 
 ## What it sends, and to whom
 
-To find lyrics, it asks YouTube Music and Unison, and LRCLIB when neither has the song. The first time you play a song it tells you this and asks. Until you press "Turn on", nothing is sent. After that it does this only for videos that look like songs, or that you say are songs, and only while it is switched on. Switched off with its button in the player, it looks up nothing.
+To find lyrics, it asks YouTube Music and Unison, and LRCLIB when neither has the song. SponsorBlock tells it which parts of a video are not music. The first time you play a song it tells you this and asks. Until you press "Turn on", nothing is sent. After that it does this only for videos that look like songs, or that you say are songs, and only while it is switched on. Switched off with its button in the player, it looks up nothing.
 
 | Service | What is sent |
 |:---|:---|
@@ -22,6 +22,7 @@ To find lyrics, it asks YouTube Music and Unison, and LRCLIB when neither has th
 | **YouTube**, as you: only if you are signed in, and "Exact timing" is on | The video's id, sent with your YouTube sign-in, to ask how the video lines up with its song |
 | **Unison** (`unison.betterlyrics.org`) | The video's id, and the song's title and artist as read from the video's title |
 | **LRCLIB** (`lrclib.net`) | The song's title and artist as read from the video's title, and the name and version of this extension |
+| **SponsorBlock** (`sponsor.ajay.app`) | The first five characters of a scrambled form (SHA-256) of the video's id. Many videos share them: it answers for all of those, and is not told which one you are watching |
 
 A title can be read in more than one way, so each may be asked a few times about one song. No cookies are sent with these, so none of them is told it is you, with one exception.
 

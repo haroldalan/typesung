@@ -12,6 +12,7 @@ import { parseLrc } from './lyrics/lrc';
 import { isLink, linesOf } from './lyrics/unison';
 import { timed, ytm, type Timed } from './lyrics/ytm';
 import { placed, type Align } from '../shared/align';
+import { cutsIn, songIn, type Cut } from '../shared/marked';
 import { romanizeLinesDetailed } from './text/romanize';
 import { japaneseAnalyzer } from './text/japanese';
 
@@ -144,11 +145,13 @@ export function choose(copies: Copy[], info: VideoInfo, named: Named, captions: 
   const pool = own.length ? own : same;
   // Those of about this length, where their length can be believed.
   const within = (s: number, from = pool) => from.filter((c) => c.seconds !== null && Math.abs(c.seconds - info.seconds) <= s && !misfiled(c, same));
-  if (!named.altered) {
-    const near = within(1.6);
+  // A remix or an acoustic version is a release of its own: a copy that says it is one too, and is as long, is of it.
+  const kind = (c: Copy) => !named.altered || named.kinds.some((k) => k.test(c.title));
+  if (pool.some(kind)) {
+    const near = within(1.6).filter(kind);
     if (near.length) { const c = agreed(near); return { copy: c, lines: c.lines, fit: 'length' }; }
     // A copy a little longer or shorter, an album's fade: only where nobody has one that fits.
-    if (named.audio) { const c2 = within(3); if (c2.length) { const c = agreed(c2); return { copy: c, lines: c.lines, fit: 'length' }; } }
+    if (named.audio) { const c2 = within(3).filter(kind); if (c2.length) { const c = agreed(c2); return { copy: c, lines: c.lines, fit: 'length' }; } }
   }
   if (loose) {
     if (!named.lyric || named.altered || (captions && sungCaptions(captions).length >= 8)) return null;
@@ -284,6 +287,31 @@ const lastly = (info: VideoInfo, names: Name[], fresh = false) => once(`${info.i
   return { copies, missed };
 });
 
+const SPONSOR = 'https://sponsor.ajay.app';
+/** Asked by the first five letters of the id's hash, which many videos share: the site isn't told which one it is. */
+const cutsOf = (info: VideoInfo, fresh = false) => once(`${info.id} cuts`, fresh, async (): Promise<{ cuts: Cut[]; missed: number }> => {
+  try {
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(info.id)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    return { cuts: cutsIn(await get(`${SPONSOR}/api/skipSegments/${hash.slice(0, 5)}?category=music_offtopic`), info.id, info.seconds), missed: 0 };
+  } catch { return { cuts: [], missed: 1 }; }
+});
+/**
+ * Copies of the song as long as what is left of the video without the marked parts, laid where the song plays.
+ * The marks are cut close at a start and early in a fade: what is left runs up to FADE s short, hardly ever long.
+ * A copy nearer to the whole video's length was made of the whole: the quiet start somebody marked is on the record.
+ */
+const FADE = 6, OVER = 1.6, SCENE = 3;
+export function around(copies: Copy[], info: VideoInfo, named: Named, cuts: Cut[]): Fitted | null {
+  const left = songIn(cuts, info.seconds), seconds = left.reduce((s, x) => s + x.length, 0);
+  if (!cuts.length || !left.length) return null;
+  const same = copies.filter((c) => wordy(c) && (!named.altered || named.kinds.some((k) => k.test(c.title)))).map((c) => ({ ...c, score: sameSong(c, named.names) })).filter((c) => c.score > 0 && !c.exactVideo && c.seconds !== null);
+  const own = same.filter((c) => songScript(c.lines.map((l) => l.text)) !== 'Latn'), fits = (from: Copy[], short: number) => from.filter((c) => c.seconds! - seconds <= short && seconds - c.seconds! <= OVER && Math.abs(c.seconds! - seconds) < Math.abs(c.seconds! - info.seconds) && !misfiled(c, same));
+  const near = [own, same].flatMap((from) => [fits(from, OVER), fits(from, FADE)]).find((f) => f.length);
+  if (!near) return null;
+  const copy = agreed(near), lines = placed(copy.lines, left);
+  return lines.filter((l) => l.text).length >= 4 ? { copy, lines, fit: 'marked' } : null;
+}
+
 /** The lyrics of the release the video was made from, laid on the video where it plays it. */
 async function aligned(info: VideoInfo, named: Named, asked: Gathered, align: Align, allowed: (cs: Copy[]) => Copy[], fresh = false): Promise<{ got: Fitted | null; missed: number }> {
   let missed = 0;
@@ -307,12 +335,20 @@ async function aligned(info: VideoInfo, named: Named, asked: Gathered, align: Al
   return { got: from(more.copies), missed: missed + more.missed };
 }
 
+/** The song's name for the title card: as the video writes it, by the reading nearest to the copy's. */
+function called(title: string, names: Name[]): string {
+  const near = names.map((n) => ({ t: n.title, by: titleAcross(n.title, title) - Math.abs(n.title.length - title.length) / 1000 })).filter((n) => n.by > 0.7).sort((a, b) => b.by - a.by)[0];
+  return near?.t ?? title;
+}
+
 export async function find(info: VideoInfo, captions: { own: Caption[] | null; auto: boolean; sung: boolean; lang: string; /** The player wouldn't give them: a copy that needed them may still fit. */ unread?: boolean } | null, how: { refused?: Marks[]; fresh?: boolean; /** The listener says it is a song. */ sure?: boolean; /** How the video lines up with its release; 'ask': it can be asked. */ align?: Align | 'ask' | null } = {}): Promise<Answer> {
   const read = readTitle(info.title, info.author);
   if (!how.sure && !mayBeSong(info, read)) return { none: 'not a song' };
   const asking = gather(info, read, how.fresh);
   // Asked while the sites are answering. A recording is its own release.
   if (how.align === 'ask' && !read.audio) { asking.catch(() => {}); return { needsAlign: true }; }
+  // Not worth holding the song up for.
+  const marks = how.align && how.align !== 'ask' ? Promise.resolve({ cuts: [], missed: 0 }) : Promise.race([cutsOf(info, how.fresh), new Promise<{ cuts: Cut[]; missed: number }>((done) => setTimeout(done, PATIENCE - 100, { cuts: [], missed: 1 }))]);
   const asked = await asking, { names } = asked, named = { ...read, names };
   let missed = asked.missed;
   const refused = (lines: { text: string }[]) => !!how.refused?.some((m) => sameWords(m, lines));
@@ -324,6 +360,20 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
   let copies = [...allowed(asked.ytm), ...allowed(asked.unison)];
   let got: Fitted | null = null, latin: Fitted | null = null, lastCopies: Copy[] = [];
   if (how.align && how.align !== 'ask') { const a = await aligned(info, named, asked, how.align, allowed, how.fresh); got = a.got; missed += a.missed; }
+  // A scene before the song, or in it: a copy as long as the video is often the album's, filed under the video's length.
+  const { cuts } = got ? { cuts: [] } : await marks, 
+    // A second or two marked at the start is mostly a silence that the recording begins with too.
+    moves = cuts.some((c) => c.to - c.from > SCENE && c.to < info.seconds - 15);
+  const theirs = !got && allowed(asked.unison).some((c) => c.exactVideo && wordy(c));
+  if (!got && moves && !theirs) {
+    const near = around(allowed(asked.ytm), info, named, cuts) ?? around(allowed(asked.unison), info, named, cuts);
+    if (near && !spelled(near)) got = near;
+    else {
+      const more = await lastly(info, names, how.fresh);
+      missed += more.missed; lastCopies = allowed(more.copies);
+      got = around([...lastCopies, ...allowed(asked.ytm), ...allowed(asked.unison)], info, named, cuts) ?? near;
+    }
+  }
   if (!got) for (const from of [asked.ytm, asked.unison]) {
     const c = choose(allowed(from), info, named, heard);
     if (c === 'captions') return { needsCaptions: true };
@@ -334,12 +384,13 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
     missed += more.missed; lastCopies = allowed(more.copies); copies = copies.concat(lastCopies);
     const c = choose(allowed(more.copies), info, named, heard);
     if (c === 'captions') { if (!latin) return { needsCaptions: true }; got = latin; } else got = c && !(latin && spelled(c)) ? c : latin;
+    got ??= around(copies, info, named, cuts);
     for (const from of [asked.ytm, asked.unison, more.copies]) if (!got) { const near = choose(allowed(from), info, named, heard, true); if (near && near !== 'captions') got = near; }
   }
   if (got) {
     got = withWords(inItsLetters(got, allowed(asked.ytm), named), copies, named);
     // A copy of the right length can still be timed to another cut: the captions have the last word.
-    if (got.fit === 'length' && captions?.own?.length) {
+    if ((got.fit === 'length' || got.fit === 'marked') && captions?.own?.length) {
       const sung = got.lines.filter((l) => l.text), shift = fitToCaptions(sung, captions.own, true);
       if (shift && median(shift.filter((d) => d !== null).map(Math.abs)) > 0.45) got = { ...got, lines: moved(sung, shift), fit: 'captions' };
     }
@@ -356,14 +407,14 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
     const near = from.map((cs) => another(cs.filter((c) => !spelled(c)), named)).find(Boolean) ?? from.map((cs) => another(cs, named)).find(Boolean);
     let offer: Found | null = null;
     if (near) {
-      const { lines } = withWords({ copy: near, lines: near.lines, fit: 'hand' }, copies, named), ready = finish(lines, near.seconds ?? (lines[lines.length - 1]?.start ?? 0) + 8), title = names.find((n) => titleAcross(n.title, near.title) > 0.7)?.title ?? near.title;
+      const { lines } = withWords({ copy: near, lines: near.lines, fit: 'hand' }, copies, named), ready = finish(lines, near.seconds ?? (lines[lines.length - 1]?.start ?? 0) + 8), title = called(near.title, names);
       if (ready.length >= 4) offer = await dress({ title, artist: singer(near.artist, title), lines: ready, fit: 'hand', credit: near.credit }, null);
     }
     return { none: copies.length ? 'no copy fits this video' : 'no lyrics found', ...(offer ? { offer } : {}), ...(missed || captions?.unread ? { unsure: true } : {}) };
   }
   const lines = finish(got.lines, info.seconds);
   if (lines.length < 4) return { none: 'too few lines' };
-  const title = named.names.find((n) => titleAcross(n.title, got.copy.title) > 0.7)?.title ?? got.copy.title;
+  const title = called(got.copy.title, named.names);
   return { found: await dress({ title, artist: singer(got.copy.artist, title), lines, fit: got.fit, credit: got.copy.credit }, null), ...(missed ? { unsure: true } : {}) };
 }
 

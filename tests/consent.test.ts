@@ -16,7 +16,7 @@ beforeEach(() => { vi.stubGlobal('chrome', { runtime: { getManifest: () => ({ sh
 it('a new listener has not agreed to anything', () => expect(DEFAULTS.agreed).toBe(false));
 it('says what is sent and to whom before it asks', () => {
   const said = open(DEFAULTS).root()!.querySelector('[role=dialog]')!.textContent!;
-  for (const w of ['title', 'artist', 'ID', 'YouTube Music', 'LRCLIB', 'Unison', 'your sign-in', 'Exact timing']) expect(said).toContain(w);
+  for (const w of ['title', 'artist', 'ID', 'YouTube Music', 'LRCLIB', 'Unison', 'SponsorBlock', 'your sign-in', 'Exact timing']) expect(said).toContain(w);
 });
 it('only "Turn on" agrees', () => {
   const yes = open(DEFAULTS); yes.press('yes');

@@ -89,7 +89,7 @@ export class Controls {
       no.onclick = () => { this.close(); this.act.set({ on: false }); };
       root.replaceChildren(el('style', {}, CSS), el('div', { class: 'p a', role: 'dialog', 'aria-label': 'Lyric video' },
         el('div', { class: 'h' }, 'Turn songs into lyric videos?'),
-        el('div', { class: 'c' }, el('div', {}, `To find the words, ${chrome.runtime.getManifest().short_name} sends the video\u2019s ID and the song\u2019s title and artist to YouTube Music and Unison, and the title and artist to LRCLIB if neither has it.`), el('div', {}, 'If you\u2019re signed in, it also uses your sign-in to ask YouTube how the video and song line up. Exact timing, in the popup, turns that off.'), el('div', {}, 'The picture and sound stay on your computer.')),
+        el('div', { class: 'c' }, el('div', {}, `To find the words, ${chrome.runtime.getManifest().short_name} sends the video\u2019s ID and the song\u2019s title and artist to YouTube Music and Unison, and the title and artist to LRCLIB if neither has it. To know where the song starts, it sends SponsorBlock a short code that many videos share.`), el('div', {}, 'If you\u2019re signed in, it also uses your sign-in to ask YouTube how the video and song line up. Exact timing, in the popup, turns that off.'), el('div', {}, 'The picture and sound stay on your computer.')),
         el('div', { class: 'bs' }, yes, no)));
       if (focus) root.querySelector<HTMLElement>(`[data-k="${focus}"]`)?.focus();
       return;
@@ -116,6 +116,7 @@ export class Controls {
     else if (found) {
       const from = el('div', {}, ...(c ? ['Lyrics from ', el('a', { href: c.url, target: '_blank', rel: 'noopener' }, c.name)] : ['Lyrics from the video\u2019s own captions']));
       if (c?.by) from.append(' \u00b7 submitted by ', c.byUrl ? el('a', { href: c.byUrl, target: '_blank', rel: 'noopener' }, c.by) : c.by);
+      if (found.fit === 'marked') from.append(' \u00b7 start marked on ', el('a', { href: 'https://sponsor.ajay.app/', target: '_blank', rel: 'noopener' }, 'SponsorBlock'));
       foot.append(from, el('div', {}, text('wrong', 'Not this song\u2019s lyrics?', () => this.act.refuse()), ...undo));
       if (found.fit === 'hand') foot.append(el('div', {}, text('redo', 'Set the start again', () => this.act.redo())));
       if (!written) foot.append(el('div', {}, text('its', 'Already in the video?', () => this.act.theirs())));
