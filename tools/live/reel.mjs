@@ -1,6 +1,6 @@
 // node tools/live/reel.mjs <outDir> <videoId>:<from>:<seconds>[:<look>] ...: films what the test build draws on real YouTube,
 // hidden and silent, several songs at a time. For each: <outDir>/<id>-<from>.mp4 and a contact sheet, <id>-<from>.jpg.
-// Env: ONCE: how many together (2), COLS (4), STEP seconds between pictures of the sheet (0.5), BUILD (.output/chrome-mv3-devkit).
+// Env: ONCE: how many together (2), COLS (4), STEP seconds between pictures of the sheet (0.5), BUILD (.output/chrome-mv3-devkit), CHROME (another Chrome to run).
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -13,10 +13,10 @@ const KEPT = path.join(root, '.live/reel-kept.json');
 const kept = fs.existsSync(KEPT) ? JSON.parse(fs.readFileSync(KEPT, 'utf8')) : {};
 async function film(job, tries = 0) {
   const [id, from = '30', secs = '10', look = 'auto'] = job.split(':'), name = `${id}-${from}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lv-reel-'));
-  const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, userDataDir: dir, enableExtensions: true, pipe: true, protocolTimeout: 120000, ignoreDefaultArgs: ['--enable-automation'], defaultViewport: { width: 1280, height: 720, deviceScaleFactor: 1.5 }, args: ['--mute-audio', '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--disable-blink-features=AutomationControlled', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, userDataDir: dir, enableExtensions: true, pipe: true, protocolTimeout: 120000, ignoreDefaultArgs: ['--enable-automation'], defaultViewport: { width: 1280, height: 720, deviceScaleFactor: 1.5 }, args: [...(process.env.CHROME ? [`--load-extension=${build}`, `--disable-extensions-except=${build}`] : []), '--mute-audio', '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--disable-blink-features=AutomationControlled', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
   const said = [];
   try {
-    const ext = await browser.installExtension(build), set = await browser.newPage();
+    const ext = process.env.CHROME ? new URL((await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().startsWith('chrome-extension://'), { timeout: 20000 })).url()).host : await browser.installExtension(build), set = await browser.newPage();
     await set.goto(`chrome-extension://${ext}/matte.html`); await set.evaluate((l) => chrome.storage.sync.set({ settings: { on: true, agreed: true, look: l, main: 'original', readings: true, exact: false } }), look);
     if (kept[id]) await set.evaluate((k) => chrome.storage.local.set(k), kept[id]);
     const page = await browser.newPage(), quiet = (f, ...a) => page.evaluate(f, ...a).catch(() => null);
