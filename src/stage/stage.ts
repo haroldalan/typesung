@@ -28,6 +28,7 @@ interface Scene {
   depth: number; behind: boolean;
   /** Seconds it has stood in the way, or been hidden. */ bad: number; dip: number; moves: number;
   /** Seconds it has been hard to read; the ink it had before, and when it changed. */ hard: number; inkWas: Ink | null; turned: number;
+  /** Song time it was cut short at. */ ended: number;
   hitAt: number; hit: boolean;
 }
 interface Slot { tex: WebGLTexture; id: number; mask: WebGLTexture; hasMask: boolean; /** Film time, s. */ time: number; at: number; cam: Cam; step: Cam; shot: number }
@@ -70,7 +71,7 @@ export class Stage {
   private born = performance.now();
   /** Every song's still scene starts somewhere else in the same sky. */
   private weather = 0;
-  private expose = 1; private dim = 0; private dark = 0; private lightHere = 0.3; private kick = 0; private kickWay = 1;
+  private expose = 1; private dim = 0; /** How far the people stand out of the dimmed picture, in their own light. */ private lift = 0; private dark = 0; private lightHere = 0.3; private kick = 0; private kickWay = 1;
   private stuff = { lit: 0.5, skin: 0.4, air: 0.1, shine: 0.1 };
   private field = 0; private slowFrames = 0; private tier = 0;
   private ro: ResizeObserver;
@@ -181,6 +182,8 @@ export class Stage {
   }
 
   // ---- the picture ----------------------------------------------------------------------
+  /** The last outline there is, and the shot it is from: a frame that got none of its own is shown with it. */
+  private outline: WebGLTexture | null = null; private outlineOf = -1; private outlined = 0;
   private onVideoFrame = () => {
     if (this.dead) return;
     this.vfc = this.o.video.requestVideoFrameCallback((_now, meta) => { this.grab(meta.mediaTime); this.onVideoFrame(); });
@@ -193,7 +196,7 @@ export class Stage {
       this.vw = v.videoWidth; this.vh = v.videoHeight;
       this.ring.forEach((r) => { gl.deleteTexture(r.tex); gl.deleteTexture(r.mask); });
       this.ring = Array.from({ length: RING }, () => ({ tex: this.g.texture(gl.LINEAR), id: 0, mask: this.g.texture(gl.LINEAR), hasMask: false, time: 0, at: 0, cam: STILL, step: STILL, shot: 0 }));
-      this.shown = -1; this.at = 0;
+      this.shown = -1; this.at = 0; this.outline = null;
     }
     const slot = this.ring[this.at];
     const index = this.at;
@@ -233,7 +236,7 @@ export class Stage {
         gl.bindTexture(gl.TEXTURE_2D, slot.mask);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, m);
-        slot.hasMask = true;
+        slot.hasMask = true; this.outline = slot.mask; this.outlineOf = slot.shot;
         this.eyes.mask(m);
       }
       m?.close();
@@ -288,7 +291,7 @@ export class Stage {
     gl.generateMipmap(gl.TEXTURE_2D);
     const bone: Ink = { main: [1, 1, 1], quiet: [1, 1, 1], dark: false, paint: 'bone' };
     const key = card.words.find((w) => w.key) ?? card.words[0];
-    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hard: 0, inkWas: null, turned: 0, hitAt: key.start - LEAD, hit: false };
+    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hard: 0, inkWas: null, turned: 0, ended: Infinity, hitAt: key.start - LEAD, hit: false };
   }
 
   /** Stage box to picture box, both 0..1, y down. */
@@ -475,9 +478,14 @@ export class Stage {
     for (const [k, s] of this.scenes) if (!soon.includes(s.card)) { gl.deleteTexture(s.sheet); this.scenes.delete(k); }
     let built = false;
     for (const c of soon) if (!this.scenes.has(c.id) && (!built || t >= c.in)) { this.scenes.set(c.id, this.build(c)); built = true; }
-    const live = [...this.scenes.values()].filter((s) => t >= s.card.in);
     const freshCut = this.cutFrame > this.seenCut && this.shownFrame >= this.cutFrame;
     if (freshCut) { this.seenCut = this.cutFrame; this.cutShown = now; }
+    for (const s of this.scenes.values()) {
+      // All but over when the film cuts: it ends on the cut, as an editor would have it, and is not carried into the next shot.
+      if (freshCut && film && s.set && s.card.out - t < 0.3 && t > s.words[s.words.length - 1].at + 0.12) s.ended = t;
+      if (t < s.ended - 0.05) s.ended = Infinity;
+    }
+    const live = [...this.scenes.values()].filter((s) => t >= s.card.in && t < s.ended);
     let depth = 0;
     for (const s of live) {
       if (!s.set) { if (slot.shot === this.shot || t > s.card.in + 0.2) this.place(s, slot); else continue; } else this.keep(s, slot, t, dt, freshCut);
@@ -493,7 +501,8 @@ export class Stage {
       const to = ink.dark ? { lit: 0.25, skin: 0.25, air: 0.05, shine: 0 } : ink.paint === 'glow' ? { lit: 0.12, skin: 0.12, air: 0, shine: cinema ? 0.55 : 0.85 } : ink.paint === 'tint' ? { lit: 0.45, skin: 0.22, air: 0.05, shine: 0.2 } : { lit: 0.35, skin: 0.16, air: 0.05, shine: 0.1 };
       this.stuff = to; this.dark = lerp(this.dark, ink.dark ? 1 : 0, lead.turned ? 0.08 : 0.001);
       if (seen || !on) this.dim = lerp(this.dim, !on ? 0 : !film ? 0.14 : ink.dark ? 0.25 : Math.max(ink.paint === 'glow' ? 0.4 : 0, dimmed(ink, this.under(lead, slot))) * (cinema ? 0.9 : 1), freshCut ? 0.001 : on ? 0.16 : 0.45);
-    } else this.dim = lerp(this.dim, 0, 0.3);
+    } else this.dim = lerp(this.dim, 0, freshCut ? 0.001 : 0.3);
+    this.lift = lerp(this.lift, depth > 0.5 ? 1 : 0, freshCut ? 0.001 : 0.16);
     this.kick *= Math.exp(-dt / 0.085);
     this.field = lerp(this.field, film ? 0 : 1, 0.6);
 
@@ -501,10 +510,11 @@ export class Stage {
     const crop = this.crop();
     const maskCrop: [number, number, number, number] = [crop[0], 1 - crop[1], crop[2], -crop[3]];
     this.blurChain(slot.tex, this.vw, this.vh, this.t.chain, this.t.up, 0.0, this.field > 0.5 ? this.stillCrop() : crop);
-    if (depth > 0 && slot.hasMask) {
+    const outline = slot.hasMask ? slot.mask : this.outlineOf === slot.shot ? this.outline : null;
+    if (depth + this.lift > 0.004 && outline) {
       const cur = this.t.matte[this.flip], prev = this.t.matte[1 - this.flip];
-      g.to(cur).use('matte').t('mask', 0, slot.mask).t('vid', 1, slot.tex).t('prev', 2, prev.tex).f('px', 1 / 256, 1 / 144).f('carry', now - this.eyes.cutAt < 0.12 ? 0 : 0.25).f('crop', ...crop).draw();
-      this.flip = 1 - this.flip;
+      g.to(cur).use('matte').t('mask', 0, outline).t('vid', 1, slot.tex).t('prev', 2, prev.tex).f('px', 1 / 256, 1 / 144).f('carry', now - this.eyes.cutAt < 0.12 || now - this.outlined > 0.1 ? 0 : 0.25).f('crop', ...crop).draw();
+      this.flip = 1 - this.flip; this.outlined = now;
     }
     // Words.
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -522,8 +532,8 @@ export class Stage {
     const lights = this.eyes.light.data, mean = lights.reduce((a, b) => a + b, 0) / lights.length;
     this.gain += (clamp(0.42 / Math.max(0.08, mean), 0.8, 2.8) - this.gain) * Math.min(1, dt / 1);
     const f = this.frame(), px1080 = this.H / 1080, blown = Math.max(0, (this.frame(false).h / Math.max(1, this.vh)) * 0.6 - 0.35), beat = this.calm ? 0 : this.ears.pulse, { lit, skin, air, shine } = this.stuff;
-    g.to(this.t.scene).use('scene').t('vid', 0, slot.tex).t('near', 1, this.t.up[1].tex).t('far', 2, this.t.up[4].tex).t('matte', 3, this.t.matte[1 - this.flip].tex).t('rough', 4, slot.mask).t('back', 5, this.t.back.tex).t('front', 6, this.t.front.tex).t('glow', 7, this.t.wordsUp[3].tex).t('shade', 8, this.t.wordsUp[4].tex)
-      .f('crop', ...crop).f('maskCrop', ...maskCrop).f('expose', this.expose).f('dim', this.dim).f('dark', this.dark).f('depth', slot.hasMask ? depth : 0).f('field', this.field).f('time', (now % 3600) + this.weather).f('aspect', this.W / this.H).f('accent', ...this.eyes.hue).f('pulse', this.ears.pulse).f('level', this.ears.level)
+    g.to(this.t.scene).use('scene').t('vid', 0, slot.tex).t('near', 1, this.t.up[1].tex).t('far', 2, this.t.up[4].tex).t('matte', 3, this.t.matte[1 - this.flip].tex).t('rough', 4, outline ?? slot.mask).t('back', 5, this.t.back.tex).t('front', 6, this.t.front.tex).t('glow', 7, this.t.wordsUp[3].tex).t('shade', 8, this.t.wordsUp[4].tex)
+      .f('crop', ...crop).f('maskCrop', ...maskCrop).f('expose', this.expose).f('dim', this.dim).f('dark', this.dark).f('depth', outline ? depth : 0).f('lift', outline && this.lift > 0.004 ? this.lift : 0).f('field', this.field).f('time', (now % 3600) + this.weather).f('aspect', this.W / this.H).f('accent', ...this.eyes.hue).f('pulse', this.ears.pulse).f('level', this.ears.level)
       .f('px', 1 / this.W, 1 / this.H).f('softness', film ? blown + 0.75 * px1080 : 0, film ? blown + 0.3 * px1080 : 0).f('light', this.lightHere).f('lit', film ? lit : 0).f('skin', film ? skin : 0).f('air', film ? air : 0).f('shine', shine * (1 + beat * 0.5)).f('frame', this.shownFrame % 997)
       .f('pic', f.x / this.W, 1 - (f.y + f.h) / this.H, f.w / this.W, f.h / this.H).f('cover', ...cover.box).f('coverCrop', ...cover.crop).f('coverOn', cover.on).f('gain', this.gain).draw();
     this.blurChain(this.t.scene.tex, this.W, this.H, this.t.bloom, this.t.bloomUp, 0.35);

@@ -18,22 +18,20 @@ seg.onResults((r: any) => {
   port.postMessage({ id: current.id, mask }, [mask]);
 });
 
-let busy = false;
+// One after the other: two frames that come close together both get their answer. The page never sends more than a few.
+let line: Promise<void> = Promise.resolve();
 async function run(m: { id: number; bitmap: ImageBitmap }) {
-  if (busy) { m.bitmap.close(); port!.postMessage({ id: m.id, skipped: true }); return; }
-  busy = true;
   current = { id: m.id };
   const c = document.createElement('canvas');
   c.width = m.bitmap.width; c.height = m.bitmap.height;
   c.getContext('2d')!.drawImage(m.bitmap, 0, 0);
   m.bitmap.close();
   try { await seg.send({ image: c }); } catch (e) { port!.postMessage({ id: m.id, error: String(e) }); }
-  busy = false;
 }
 
 addEventListener('message', (e) => {
   if (e.data !== 'lv-port' || !e.ports[0] || port) return;
   port = e.ports[0];
-  port.onmessage = (ev) => run(ev.data);
+  port.onmessage = (ev) => { line = line.then(() => run(ev.data)); };
   seg.initialize().then(() => port!.postMessage({ ready: true }), (err: unknown) => port!.postMessage({ error: String(err) }));
 });
