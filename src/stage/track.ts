@@ -29,8 +29,16 @@ const at = (l: Level, x: number, y: number): number => {
   const i = x | 0, j = y | 0, f = x - i, g = y - j, k = j * l.w + i, d = l.d;
   return (d[k] * (1 - f) + d[k + 1] * f) * (1 - g) + (d[k + l.w] * (1 - f) + d[k + l.w + 1] * f) * g;
 };
-const R = 4, N = (2 * R + 1) ** 2;
-const T = new Float32Array(N), GX = new Float32Array(N), GY = new Float32Array(N);
+/** A square of `l` about a point, `r` each way, into `out`. All its samples fall alike between the pixels, so the shares are worked out once. */
+function patch(l: Level, x: number, y: number, r: number, out: Float32Array) {
+  const i = Math.floor(x), j = Math.floor(y), side = 2 * r + 1;
+  let n = 0;
+  if (i - r < 0 || j - r < 0 || i + r + 1 >= l.w || j + r + 1 >= l.h) { for (let q = -r; q <= r; q++) for (let p = -r; p <= r; p++) out[n++] = at(l, x + p, y + q); return; }
+  const f = x - i, g = y - j, a = (1 - f) * (1 - g), b = f * (1 - g), c = (1 - f) * g, e = f * g, d = l.d, w = l.w;
+  for (let q = 0; q < side; q++) for (let p = 0, k = (j - r + q) * w + i - r; p < side; p++, k++) out[n++] = d[k] * a + d[k + 1] * b + d[k + w] * c + d[k + w + 1] * e;
+}
+const R = 4, N = (2 * R + 1) ** 2, W2 = 2 * R + 3;
+const T = new Float32Array(N), GX = new Float32Array(N), GY = new Float32Array(N), AROUND = new Float32Array(W2 * W2), THERE = new Float32Array(N);
 
 /** Where a point of `a` went in `b`, px of the finest level; null where it can't be told. */
 function follow(a: Level[], b: Level[], px: number, py: number, gx: number, gy: number): [number, number] | null {
@@ -38,14 +46,16 @@ function follow(a: Level[], b: Level[], px: number, py: number, gx: number, gy: 
   for (let k = 2; k >= 0; k--) {
     const A = a[k], B = b[k], x = (px + 0.5) / (1 << k) - 0.5, y = (py + 0.5) / (1 << k) - 0.5;
     let xx = 0, xy = 0, yy = 0, n = 0;
-    for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++, n++) {
-      const dx = (at(A, x + i + 1, y + j) - at(A, x + i - 1, y + j)) / 2, dy = (at(A, x + i, y + j + 1) - at(A, x + i, y + j - 1)) / 2;
-      T[n] = at(A, x + i, y + j); GX[n] = dx; GY[n] = dy; xx += dx * dx; xy += dx * dy; yy += dy * dy;
+    patch(A, x, y, R + 1, AROUND);
+    for (let j = 1; j < W2 - 1; j++) for (let i = 1; i < W2 - 1; i++, n++) {
+      const q = j * W2 + i, dx = (AROUND[q + 1] - AROUND[q - 1]) / 2, dy = (AROUND[q + W2] - AROUND[q - W2]) / 2;
+      T[n] = AROUND[q]; GX[n] = dx; GY[n] = dy; xx += dx * dx; xy += dx * dy; yy += dy * dy;
     }
     const det = xx * yy - xy * xy, low = (xx + yy - Math.sqrt((xx - yy) ** 2 + 4 * xy * xy)) / 2;
     if (low > 0.0012 && det > 1e-9) for (let go = 0; go < 6; go++) {
-      let ex = 0, ey = 0; n = 0;
-      for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++, n++) { const e = T[n] - at(B, x + u + i, y + v + j); ex += e * GX[n]; ey += e * GY[n]; }
+      let ex = 0, ey = 0;
+      patch(B, x + u, y + v, R, THERE);
+      for (n = 0; n < N; n++) { const e = T[n] - THERE[n]; ex += e * GX[n]; ey += e * GY[n]; }
       const du = (yy * ex - xy * ey) / det, dv = (xx * ey - xy * ex) / det;
       u += du; v += dv;
       if (du * du + dv * dv < 0.0004) break;
@@ -53,8 +63,9 @@ function follow(a: Level[], b: Level[], px: number, py: number, gx: number, gy: 
     if (Math.abs(u) > A.w / 3 || Math.abs(v) > A.h / 3) return null;
     if (k) { u *= 2; v *= 2; continue; }
     // Is it the same thing there? Changes of light and things passing in front are not movement.
-    let off = 0; n = 0;
-    for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++, n++) off += Math.abs(T[n] - at(B, x + u + i, y + v + j));
+    let off = 0;
+    patch(B, x + u, y + v, R, THERE);
+    for (n = 0; n < N; n++) off += Math.abs(T[n] - THERE[n]);
     if (off / N > 0.045) return null;
   }
   return [u, v];

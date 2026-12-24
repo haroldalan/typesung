@@ -57,7 +57,9 @@ export class Eyes {
   private pc = new OffscreenCanvas(PW, PH);
   private px = this.pc.getContext('2d', { willReadFrequently: true })!;
   private c = new OffscreenCanvas(TW, TH);
-  private x = this.c.getContext('2d', { willReadFrequently: true })!;
+  // Said outright to be false: the film's frame is made small on the graphics card, and only the small copy is read back.
+  // The other way each frame is brought over whole first, five times the wait.
+  private x = this.c.getContext('2d', { willReadFrequently: false })!;
   private before: Float32Array | null = null;
   private hues = new Float32Array(24);
   private seen = 0;

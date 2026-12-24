@@ -48,7 +48,7 @@ export class Stage {
   private lines: Line[] = [];
   private deck: Card[] = [];
   private kit!: Kit;
-  stats = { fps: 0, frame: 0, eyes: 0, compose: 0, matte: 0, faces: 0, face: 0, depth: 0, scenes: '', tier: 0, res: '' };
+  stats = { fps: 0, frame: 0, eyes: 0, late: 0, compose: 0, matte: 0, faces: 0, face: 0, depth: 0, scenes: '', tier: 0, res: '' };
   private g: GL;
   private ears: Ears;
   private eyes = new Eyes();
@@ -453,6 +453,7 @@ export class Stage {
     const g = this.g, gl = g.gl, film = this.film;
     const slot = this.ring[this.shown];
     const t = this.now(slot);
+    if (!this.o.video.paused) this.stats.late += (this.o.video.currentTime - slot.time - this.stats.late) * 0.05;
 
     // Which cards are on, and soon: songs have a few hundred, a search isn't worth it.
     const goes = (c: Card) => c.out + (this.calm ? 0.2 : leaving(this.calm ? 'develop' : c.loud ? this.kit.hit : this.kit.enter, c.rest));
