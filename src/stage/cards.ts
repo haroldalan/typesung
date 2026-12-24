@@ -1,6 +1,7 @@
 // A line of a song is not a caption. It is said a few words at a time, and that is how it is shown: each card
 // holds what one breath holds, its words come as they are sung, and the next card takes its place.
 // Nothing here draws or reads the page, so the rules can be tested as they are (tests/cards.test.ts).
+import { follows } from './reading';
 import { bare, seeded, units } from './director';
 import { light, wordsOf } from './typeset';
 import { paced, ours } from './mainline';
@@ -100,7 +101,8 @@ export function cards(id: string, lines: Line[], loud: boolean[], look: Look): C
     // Word for word, where both have as many: a reading's letters say little about how long it takes to say.
     // A reading leaves out what was in our letters already: then it goes with the words that weren't.
     const foreign = at.filter((_, i) => !ours(texts[i]));
-    const smallAt = small.length === texts.length ? at : small.length === foreign.length ? foreign : small.length ? paced(line.underWords ?? times, small) ?? small.map(() => ({ start: line.start, end: line.end })) : [];
+    const read = small.length ? follows(texts.join(''), small) : null, owner = texts.flatMap((w, i) => [...flat(w)].map(() => i));
+    const smallAt = read ? read.map((c) => at[owner[Math.min(c, owner.length - 1)]]) : small.length === texts.length ? at : small.length === foreign.length ? foreign : small.length ? paced(line.underWords ?? times, small) ?? small.map(() => ({ start: line.start, end: line.end })) : [];
     cuts.forEach((from, k) => {
       const to = cuts[k + 1] ?? words.length, mine = words.slice(from, to), start = mine[0].start, until = to < words.length ? words[to].start : Infinity;
       const heavy = mine.map((w, i) => ({ i, weight: w.light ? -10 : units(w.text) * 0.5 + (i === mine.length - 1 ? 2 : 0) + (w.end - w.start) * 2 })).sort((a, b) => b.weight - a.weight)[0];

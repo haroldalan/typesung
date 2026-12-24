@@ -123,8 +123,21 @@ const move = (p: Put[], x: number, y: number): Put[] => p.map((q) => ({ x: q.x +
 /** Share of these boxes that somebody stands in. */
 export const onBody = (s: Shot, boxes: Rect[]) => boxes.reduce((n, b) => n + over(s.person, ...s.toPicture(b.x, b.y, b.w, b.h)) * b.w * b.h, 0) / Math.max(1, boxes.reduce((n, b) => n + b.w * b.h, 0));
 
-/** The faces the outline has missed: words behind the people would lie on these. */
-export const bare = (s: Shot): Shot => ({ ...s, faces: s.faces.filter((f) => over(s.person, f.x, f.y, f.w, f.h) < 0.45) });
+/** How much of a face these boxes would lie on though they stand behind the people: what the outline has missed of it. */
+export function onBare(s: Shot, boxes: Rect[]): number {
+  let most = 0;
+  for (const f of s.faces) {
+    // The corners of a turned face are the wall behind it.
+    const x = f.x + f.w * 0.1, y = f.y + f.h * 0.05, w = f.w * 0.8, h = f.h * 0.9;
+    let on = 0;
+    for (const b of boxes) {
+      const [bx, by, bw, bh] = s.toPicture(b.x, b.y, b.w, b.h), l = Math.max(x, bx), t = Math.max(y, by), r = Math.min(x + w, bx + bw), d = Math.min(y + h, by + bh);
+      if (r > l && d > t) on += (r - l) * (d - t) * (1 - over(s.person, l, t, r - l, d - t));
+    }
+    most = Math.max(most, Math.min(1, on / (w * h)) * Math.min(1, Math.max(0, (f.h - 0.02) / 0.045)));
+  }
+  return most;
+}
 
 /** How good a card is where it stands. */
 export function judge(s: Shot, a: Want, puts: Put[], opts: { front?: boolean; far?: boolean } = {}): { score: number; behind: boolean; lost: number; /** Of the word that lost most, and says something. */ worst: number } {
@@ -134,7 +147,7 @@ export function judge(s: Shot, a: Want, puts: Put[], opts: { front?: boolean; fa
   each.forEach((h, i) => { const t = a.words[i]; lost += (h * t.n) / letters; const w = t.light && a.words.length > 2 ? h * 0.8 : h; if (w > worst) worst = w; });
   // A word may lose its end behind a shoulder, not its middle and not most of itself.
   const most = a.known ? 0.42 : 0.3;
-  const behind = a.mayHide && !opts.front && worst <= most && lost <= (a.known ? 0.3 : 0.2) && onFace(bare(s), boxes, 0.04) < 0.03;
+  const behind = a.mayHide && !opts.front && worst <= most && lost <= (a.known ? 0.3 : 0.2) && onBare(s, boxes) < 0.05;
   const all = union(boxes);
   let score = 0;
   // Somebody walks about: where they usually are is where they soon will be.
@@ -156,7 +169,7 @@ export interface Standing {
 }
 /** Words that stood well when they were set, and no longer do. `fresh`: the shot has only just begun, and they may still be set anew for little. */
 export function amiss(s: Standing, fresh: boolean): boolean {
-  if (s.behind) return s.lost > (fresh ? 0.24 : 0.3) || s.worst > (fresh ? 0.36 : 0.46) || s.bare > (fresh ? 0.03 : 0.08) || (!s.mayHide && (s.face > (fresh ? 0.03 : 0.08) || (fresh && s.head > 0.15)));
+  if (s.behind) return s.lost > (fresh ? 0.24 : 0.3) || s.worst > (fresh ? 0.36 : 0.46) || s.bare > (fresh ? 0.05 : 0.1) || (!s.mayHide && (s.face > (fresh ? 0.03 : 0.08) || (fresh && s.head > 0.15)));
   return s.face > (fresh ? 0.03 : 0.08) || s.body > s.stood + (fresh ? 0.12 : 0.3);
 }
 /** A line parted round somebody, before word `at`, with nobody there any more: two loose ends. */
@@ -168,7 +181,7 @@ export function loose(s: Shot, boxes: Rect[], at: number): boolean {
 /** What is done about it within a shot, after so many seconds of it. A line that jumps is worse than a word hidden for a moment by somebody passing:
  *  it waits; then steps in front of them, once, if it is not a face it would cover; and moves only if that can't be done. */
 export function remedy(s: Standing, bad: number, moves: number, left: number, stepped: boolean): 'stay' | 'front' | 'move' {
-  const face = s.behind && s.mayHide ? s.bare > 0.08 : s.face > 0.08, grave = face || s.lost > 0.45;
+  const face = s.behind && s.mayHide ? s.bare > 0.1 : s.face > 0.08, grave = face || s.lost > 0.45;
   if (s.behind && !stepped && !s.near && s.head < 0.1) return bad > 0.35 && left > 0.5 ? 'front' : 'stay';
   return bad > (grave ? 0.2 : 0.5) + moves * 0.6 && left > (face ? 0.4 : grave ? 0.8 : 1.1) && moves < 3 ? 'move' : 'stay';
 }

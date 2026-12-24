@@ -7,7 +7,7 @@ import { Eyes, type Face } from './eyes';
 import { Looker } from './matte';
 import { cards, LEAD, type Card } from './cards';
 import { drift, enter, leave, leaving, REST, type Part as Place, type Pose } from './choreo';
-import { amiss, bare as missed, compose, inkOf, judge, loose, remedy, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Standing, type Type, type Want } from './compose';
+import { amiss, compose, inkOf, judge, loose, remedy, onBare, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Standing, type Type, type Want } from './compose';
 import { direct, seeded, units } from './director';
 import { VOICES, type VoiceName } from './fonts';
 import { dimmed, mix, reads, type Ink, type Place as Under, type RGB } from './ink';
@@ -421,7 +421,7 @@ export class Stage {
       if (!s.behind && want.mayHide && !foot && (face > 0.02 || head > 0.15 || (!s.stepped && body > s.stood + 0.05)) && judge(view, want, puts).behind) { s.behind = true; s.bad = 0; }
       // In a new shot it is set anew for less than it is within one, and there with less patience once than twice.
       const fresh = cut || this.last - this.cutShown < 0.2;
-      const st: Standing = { behind: s.behind, mayHide: want.mayHide, lost: j.lost, worst: j.worst, face, bare: onFace(missed(view), boxes), head, body, stood: s.stood, near: onFace(view, boxes, 0.6) > 0.01 };
+      const st: Standing = { behind: s.behind, mayHide: want.mayHide, lost: j.lost, worst: j.worst, face, bare: onBare(view, boxes), head, body, stood: s.stood, near: onFace(view, boxes, 0.6) > 0.01 };
       const bad = amiss(st, fresh) || (cut && !s.behind && !foot && head > 0.15) || (cut && s.set!.how === 'flank' && loose(view, boxes, s.set!.parts[0].to));
       s.bad = bad ? s.bad + dt : Math.max(0, s.bad - dt * 2);
       if (bad && fresh && left > 0.2) this.place(s, slot, true);

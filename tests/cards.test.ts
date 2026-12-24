@@ -1,3 +1,4 @@
+import { follows } from '../src/stage/reading';
 import { describe, expect, it } from 'vitest';
 import { cards, LEAD, tidy } from '../src/stage/cards';
 import type { Line } from '../src/stage/types';
@@ -33,5 +34,14 @@ describe('cards', () => {
     const l = timed('하나 둘 셋', 20, 0.8); l.under = 'hana, dul, set,'; l.underWords = l.words;
     for (const c of cards('y', [l], [false], 'bold')) for (const u of c.under) expect(u.text).not.toMatch(/,$/);
   });
+});
+describe('a reading of Japanese', () => {
+  it('is held in place by the kana', () => {
+    expect(follows('空を見ていた', ['sora', 'o', 'mite', 'ita'])).toEqual([0, 1, 2, 4]);
+    expect(follows('ずっと東京にいる', ['zutto', 'tōkyō', 'ni', 'iru'])).toEqual([0, 3, 5, 6]);
+    expect(follows('キャンディーは甘い', ['kyandī', 'wa', 'amai'])).toEqual([0, 6, 7]);
+  });
+  it('takes no time over a long line', () => { const t = performance.now(); follows('夜空見上星月光風花雪月の夜に君と僕とが夢見た遠い日々の空の色', 'a b c d e f g h i j k l m n o p q r s t'.split(' ')); expect(performance.now() - t).toBeLessThan(150); });
+  it('is left alone where it does not fit, or there are none', () => { expect(follows('空を見た', ['good', 'morning'])).toBeNull(); expect(follows('하나 둘', ['hana', 'dul'])).toBeNull(); });
 });
 it('sets a typographer’s marks', () => { expect(tidy("don't")).toBe('don’t'); expect(tidy("'cause")).toBe('’cause'); });

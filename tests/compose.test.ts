@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amiss, compose, inkOf, loose, onFace, remedy, stack, type Rect, type Shot, type Standing, type Type, type Want } from '../src/stage/compose';
+import { amiss, compose, inkOf, loose, onBare, onFace, remedy, stack, type Rect, type Shot, type Standing, type Type, type Want } from '../src/stage/compose';
 import { alike, anotherShot, dropped, each, grid, headsOf, lifting, looksAt, nearer, whose, type Grid } from '../src/stage/grid';
 
 const W = 1600, H = 900;
@@ -117,6 +117,11 @@ describe('a face the outline has missed', () => {
     const a = want({ mayHide: true }), s = shot([], [f]), c = compose(s, a);
     expect(onFace(s, c.puts.map((p, i) => inkOf(a.words[i], p)))).toBeLessThan(0.05);
   });
+});
+
+describe('half a face in the outline', () => {
+  const s = shot([[0.2, 0.4, 0]], [{ x: 0.3, y: 0.3, w: 0.2, h: 0.35 }]);
+  it('hides words in its half, and not in the other', () => { expect(onBare(s, [{ x: 0.3 * W, y: 0.4 * H, w: 0.08 * W, h: 0.1 * H }])).toBeLessThan(0.02); expect(onBare(s, [{ x: 0.42 * W, y: 0.4 * H, w: 0.2 * W, h: 0.12 * H }])).toBeGreaterThan(0.05); });
 });
 
 describe('a line within a shot', () => {
