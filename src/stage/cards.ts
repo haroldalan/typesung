@@ -3,7 +3,7 @@
 // Nothing here draws or reads the page, so the rules can be tested as they are (tests/cards.test.ts).
 import { bare, seeded, units } from './director';
 import { light, wordsOf } from './typeset';
-import { paced } from './mainline';
+import { paced, ours } from './mainline';
 import type { Line, Look, Word } from './types';
 
 export interface Said { text: string; start: number; end: number; /** Says little: a, the, ooh, or sung by the others (in brackets). */ light: boolean; /** The word the card is about. */ key: boolean }
@@ -98,11 +98,15 @@ export function cards(id: string, lines: Line[], loud: boolean[], look: Look): C
     // The other writing goes with the words it is sung on.
     const small = line.under ? wordsOf(line.under).flatMap(beats) : [];
     // Word for word, where both have as many: a reading's letters say little about how long it takes to say.
-    const smallAt = small.length === texts.length ? at : small.length ? paced(line.underWords ?? times, small) ?? small.map(() => ({ start: line.start, end: line.end })) : [];
+    // A reading leaves out what was in our letters already: then it goes with the words that weren't.
+    const foreign = at.filter((_, i) => !ours(texts[i]));
+    const smallAt = small.length === texts.length ? at : small.length === foreign.length ? foreign : small.length ? paced(line.underWords ?? times, small) ?? small.map(() => ({ start: line.start, end: line.end })) : [];
     cuts.forEach((from, k) => {
       const to = cuts[k + 1] ?? words.length, mine = words.slice(from, to), start = mine[0].start, until = to < words.length ? words[to].start : Infinity;
       const heavy = mine.map((w, i) => ({ i, weight: w.light ? -10 : units(w.text) * 0.5 + (i === mine.length - 1 ? 2 : 0) + (w.end - w.start) * 2 })).sort((a, b) => b.weight - a.weight)[0];
-      const under = small.map((text, i) => ({ text, at: smallAt[i].start })).filter((s) => (k === 0 || s.at >= start - 0.02) && s.at < until - 0.02);
+      // Each comes with a word of the large writing, never by itself.
+      const beside = (at: number) => mine.reduce((a, b) => (Math.abs(b.start - at) < Math.abs(a.start - at) ? b : a)).start;
+      const under = small.map((text, i) => ({ text, at: smallAt[i].start })).filter((s) => (k === 0 || s.at >= start - 0.02) && s.at < until - 0.02).map((s) => ({ text: s.text.replace(/[,;]+$/, ''), at: beside(s.at) }));
       out.push({
         id: `${li}.${k}`, line: li, in: start - LEAD, out: mine[mine.length - 1].end, loud: loud[li], repeats: line.repeats, under, timed, rest: false,
         words: mine.map((w, i) => ({ text: i === mine.length - 1 || /[,.]$/.test(w.text) ? trimmed(w.text) || w.text : w.text, start: w.start, end: w.end, light: w.light, key: i === heavy.i })),

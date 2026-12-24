@@ -170,7 +170,7 @@ export function compose(s: Shot, a: Want): Setting {
   };
   const whole = (st: Stack, x: number, y: number, align: Part['align']): [Put[], Part[]] => [move(st.puts, x, y), [{ x, y, w: st.w, h: st.h, from: 0, to: a.words.length, align }]];
   const heights = a.loud ? [0.5, 0.4, 0.62, 0.28, 0.78] : [0.58, 0.46, 0.7, 0.32, 0.8];
-  const set = (w: number, h: number, align: Part['align'], tall = a.tall, maxRows?: number) => stack(a.words, w, h, tall, { lead: a.lead, hang: a.hang, align, step: a.step, maxRows });
+  const set = (w: number, h: number, align: Part['align'], tall = a.tall, maxRows = a.beneath ? 2 : undefined) => stack(a.words, w, h, tall, { lead: a.lead, hang: a.hang, align, step: a.step, maxRows });
 
   if (a.alone) {
     const room = a.beside ? { x: f.x + f.w * 0.53, w: f.w * 0.41 } : { x: f.x + f.w * 0.1, w: f.w * 0.8 }, st = set(room.w, f.h * 0.62, a.beside ? 'left' : 'center', a.tall * 1.15)!;

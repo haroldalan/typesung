@@ -1,4 +1,5 @@
 // Draws the lyric video over the film: the picture, the words set into it, and the people in front of them.
+import { onItsSide, upright } from './lying';
 import { GL, type Target } from './gl';
 import { DOWN, FINISH, FULL, MATTE, SCENE, UP, WORD_FS, WORD_VS } from './shaders';
 import { Ears } from './ears';
@@ -184,6 +185,8 @@ export class Stage {
   // ---- the picture ----------------------------------------------------------------------
   /** The last outline there is, and the shot it is from: a frame that got none of its own is shown with it. */
   private outline: WebGLTexture | null = null; private outlineOf = -1; private outlined = 0;
+  /** Which side the picture is laid on for the face finder, and how often it has looked in vain. */
+  private tilt = 0; private looks = 0;
   private onVideoFrame = () => {
     if (this.dead) return;
     this.vfc = this.o.video.requestVideoFrameCallback((_now, meta) => { this.grab(meta.mediaTime); this.onVideoFrame(); });
@@ -222,8 +225,12 @@ export class Stage {
     let faces: Promise<unknown> | null = null;
     if (this.faces?.ready && !this.faces.inFlight && (cut || now - this.facesAt > 0.12)) {
       this.facesAt = now;
-      const look = createImageBitmap(v, { resizeWidth: 256, resizeHeight: Math.max(16, Math.round((256 * this.vh) / this.vw)), resizeQuality: 'low' })
-        .then((b) => this.faces!.find(b)).then((f) => { if (f && !this.dead && this.cutFrame <= id) this.eyes.faces(f, performance.now() / 1000, cut); }).catch(() => {});
+      // Nobody upright: they may be lying down. Every other look is at the picture on its side, and stays so while that finds them.
+      if (cut) { this.tilt = 0; this.looks = 0; } else if (this.eyes.found.length) this.looks = 0;
+      else { this.looks++; this.tilt = this.looks > 2 && this.looks % 2 ? (this.looks % 4 === 1 ? 1 : -1) : 0; }
+      const tall = Math.max(16, Math.round((256 * this.vh) / this.vw)), tilt = this.tilt;
+      const small = tilt ? Promise.resolve(onItsSide(v, 256, tall, tilt)) : createImageBitmap(v, { resizeWidth: 256, resizeHeight: tall, resizeQuality: 'low' });
+      const look = small.then((b) => this.faces!.find(b)).then((f) => (tilt && f ? f.map((b) => upright(b, 256, tall, tilt)).filter((b) => b.h > 0.12) : f)).then((f) => { if (f && !this.dead && this.cutFrame <= id) this.eyes.faces(f, performance.now() / 1000, cut); }).catch(() => {});
       if (cut) faces = Promise.race([look, new Promise((done) => setTimeout(done, 45))]);
     }
     // A slow machine shows the newest frame with the last outline it has.
@@ -340,10 +347,12 @@ export class Stage {
         if (x) x += gap; rows[rows.length - 1].push({ i: from + i, x: x - w.m.left * e }); x += a; widths[widths.length - 1] = x;
       });
       const top = part.y + part.h + H * 0.03 + k;
+      // Two rows, one after the other: above them it is close to the first from the start.
+      const ys = s.set!.puts.slice(pi ? parts[pi - 1].to : 0, part.to).map((p) => p.y), deep = Math.max(...ys) - Math.min(...ys) > k * 2;
       rows.forEach((r, ri) => {
-        const free = part.w - widths[ri], within = (x: number) => clamp(x, f.x + f.w * 0.03, f.x + f.w * 0.97 - widths[ri]), y = top + ri * k * 1.75;
-        // It stands in front of everybody, so it stands where nobody is.
-        const own = part.align === 'left' ? 0 : part.align === 'right' ? 1 : 0.5, x0 = [own, 0, 1, 0.5].map((a, i) => { const x = within(part.x + free * a), b = { x, y: y - k, w: widths[ri], h: k * 1.3 }; return { x, bad: this.film ? this.eyes.over(this.eyes.person, ...this.inPicture(b.x, b.y, b.w, b.h)) + onFace(this.look_(), [b], 0.1) * 6 + i * 0.12 : i }; }).reduce((a, b) => (b.bad < a.bad ? b : a)).x; for (const w of r) s.smallPuts[w.i] = { x: x0 + w.x, y, k };
+        const free = part.w - widths[ri], within = (x: number) => clamp(x, f.x + f.w * 0.03, f.x + f.w * 0.97 - widths[ri]), below = top + ri * k * 1.75, above = part.y - H * 0.024;
+        // Where nobody is: beneath the words, or above them where that is free and beneath is not.
+        const own = part.align === 'left' ? 0 : part.align === 'right' ? 1 : 0.5, spots = [own, 0, 1, 0.5].flatMap((a, i) => [{ a, y: below, i: i + (deep ? 3 : 0) }, ...(rows.length === 1 && above - k > f.y + f.h * 0.02 ? [{ a, y: above, i: i + (deep ? 0 : 3) }] : [])]).map(({ a, y, i }) => { const x = within(part.x + free * a), b = { x, y: y - k, w: widths[ri], h: k * 1.3 }; return { x, y, bad: this.film ? this.eyes.over(this.eyes.person, ...this.inPicture(b.x, b.y, b.w, b.h)) + onFace(this.look_(), [b], 0.1) * 6 + i * 0.12 : i }; }), spot = spots.reduce((a, b) => (b.bad < a.bad ? b : a)); for (const w of r) s.smallPuts[w.i] = { x: spot.x + w.x, y: spot.y, k };
       });
       from = to;
     });
@@ -384,7 +393,12 @@ export class Stage {
       // The camera may turn from a bright sky to a dark street, and leave dark letters on it.
       const lost = !reads(s.ink, this.under(s, slot));
       s.hard = lost ? s.hard + dt : 0;
-      if (lost && (cut || (s.hard > 0.2 && left > 0.35))) { const was = s.ink; this.paint(s, slot); if (s.ink !== was && !cut) { s.inkWas = was; s.turned = this.last; } s.hard = 0; }
+      if (lost && (cut || (s.hard > 0.2 && left > 0.35))) {
+        const was = s.ink, last = this.lastInk; this.paint(s, slot);
+        // From light to dark only for a change that lasts: a lamp that flashes is over before the letters have turned.
+        if (!cut && s.ink.dark !== was.dark && s.hard < 0.6) { s.ink = was; this.lastInk = last; }
+        else { if (s.ink !== was && !cut) { s.inkWas = was; s.turned = this.last; } s.hard = 0; }
+      }
       if (s.dip && this.last - s.dip > 0.1 && s.bad) this.place(s, slot, true);
       if (s.dip && this.last - s.dip > 0.26) s.dip = 0;
     }
@@ -445,10 +459,11 @@ export class Stage {
     // From one ink to another, not at a stroke.
     const q = s.inkWas ? clamp((this.last - s.turned) / 0.28) : 1, tone = (k: 'main' | 'quiet'): RGB => (q < 1 && s.inkWas ? (s.inkWas[k].map((c, i) => c + (s.ink[k][i] - c) * q) as RGB) : s.ink[k]), main = tone('main'), quiet = tone('quiet');
     if (share > 0.004) s.words.forEach((w, i) => put(w, set.puts[i], i, w.quiet || (kit.duo && !w.key) ? quiet : main, share * dip));
-    if (layer === 'front') {
+    // The other writing stands where its words stand: whoever hides them hides it, and it is never seen without them.
+    if (share > 0.004) {
       const veil: RGB = s.ink.dark ? [1, 1, 1] : [0, 0, 0];
-      s.small.forEach((w, i) => { if (s.smallPuts[i]) { put(w, s.smallPuts[i], i, veil, 0.34 * dip, true); } });
-      s.small.forEach((w, i) => { if (s.smallPuts[i]) put(w, s.smallPuts[i], i, quiet, 0.96 * dip); });
+      s.small.forEach((w, i) => { if (s.smallPuts[i]) { put(w, s.smallPuts[i], i, veil, 0.34 * share * dip, true); } });
+      s.small.forEach((w, i) => { if (s.smallPuts[i]) put(w, s.smallPuts[i], i, quiet, 0.96 * share * dip); });
     }
     if (this.count) g.use('word').t('sheet', 0, s.sheet).f('stage', W, H).drawMany(this.numbers, this.count);
   }

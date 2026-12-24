@@ -6,7 +6,8 @@ import type { Line, Word } from './types';
 export type Main = 'original' | 'romanized';
 
 const letters = (s: string) => [...s.normalize('NFKC').replace(/[^\p{L}\p{N}\p{M}]/gu, '')].length;
-const ours = (w: string) => !/[^\u0000-\u024f\u2000-\u206f]/.test(w);
+/** Written in our letters already. */
+export const ours = (w: string) => !/[^\u0000-\u024f\u2000-\u206f]/.test(w);
 
 /** When each of these texts is sung, by the share of the line it takes up. */
 export function paced(words: Word[] | null | undefined, texts: string[]): { start: number; end: number }[] | null {

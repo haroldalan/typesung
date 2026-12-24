@@ -21,8 +21,17 @@ describe('cards', () => {
   it('puts a reading with the word it reads', () => {
     const l = timed('하나 둘 셋', 20, 0.8); l.under = 'hana, dul, set'; l.underWords = l.words; l.repeats = 4;
     const at = cards('y', [l], [true], 'bold').flatMap((c) => c.under.map((u) => [u.text, u.at, c.words.some((w) => Math.abs(w.start - u.at) < 1e-6)]));
-    expect(at.map((a) => a[0])).toEqual(['hana,', 'dul,', 'set']);
+    expect(at.map((a) => a[0])).toEqual(['hana', 'dul', 'set']);
     for (const a of at) expect(a[2]).toBe(true);
+  });
+  it('puts a reading with the word it reads, past those that need none', () => {
+    const l = timed('paper 하나 moon 두리둥실', 20, 0.8); l.under = 'hana duridungsil'; l.underWords = l.words!.filter((_, i) => i % 2);
+    const at = Object.fromEntries(cards('y', [l], [false], 'bold').flatMap((c) => c.under.map((u) => [u.text, u.at])));
+    expect(at.hana).toBeCloseTo(20.8); expect(at.duridungsil).toBeCloseTo(22.4);
+  });
+  it('leaves no comma hanging after a reading', () => {
+    const l = timed('하나 둘 셋', 20, 0.8); l.under = 'hana, dul, set,'; l.underWords = l.words;
+    for (const c of cards('y', [l], [false], 'bold')) for (const u of c.under) expect(u.text).not.toMatch(/,$/);
   });
 });
 it('sets a typographer’s marks', () => { expect(tidy("don't")).toBe('don’t'); expect(tidy("'cause")).toBe('’cause'); });

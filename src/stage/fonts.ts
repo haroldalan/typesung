@@ -55,11 +55,11 @@ const HEAVY = ['BlackHan', 'Dela', 'AnekDeva', 'AnekTamil'], PLAIN = ['SansKR', 
 const SANS = 'system-ui, sans-serif', ROMAN = 'Georgia, serif';
 export const VOICES = {
   /** A poster's capitals: tall, narrow, black. */
-  poster: { family: `${fam('Anton', ...HEAVY)}, Impact, ${SANS}`, weight: 400, letters: 'upper', stretch: 'normal', tracking: -0.008, space: 0.2 },
+  poster: { family: `${fam('Anton', ...HEAVY)}, Impact, ${SANS}`, weight: 400, letters: 'upper', stretch: 'normal', tracking: -0.008, space: 0.24 },
   /** The same loudness, drawn out wide. */
-  wide: { family: `${fam('Grotesk', ...HEAVY)}, "Arial Black", ${SANS}`, weight: 840, letters: 'upper', stretch: 'expanded', tracking: -0.045, space: 0.24 },
+  wide: { family: `${fam('Grotesk', ...HEAVY)}, "Arial Black", ${SANS}`, weight: 840, letters: 'upper', stretch: 'expanded', tracking: -0.045, space: 0.33 },
   /** Heavy small letters, set tight. */
-  tight: { family: `${fam('Grotesk', ...PLAIN)}, ${SANS}`, weight: 740, letters: 'lower', stretch: 'normal', tracking: -0.058, space: 0.2 },
+  tight: { family: `${fam('Grotesk', ...PLAIN)}, ${SANS}`, weight: 740, letters: 'lower', stretch: 'normal', tracking: -0.058, space: 0.25 },
   /** Quiet and modern: a film's opening titles. */
   hush: { family: `${fam('Grotesk', ...PLAIN)}, ${SANS}`, weight: 480, letters: 'as written', stretch: 'normal', tracking: -0.045, space: 0.23 },
   roman: { family: `${fam('Instrument', ...BOOK)}, ${ROMAN}`, weight: 400, letters: 'as written', stretch: 'normal', tracking: -0.028, space: 0.21 },
