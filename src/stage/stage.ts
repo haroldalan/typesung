@@ -7,7 +7,7 @@ import { Eyes, type Face } from './eyes';
 import { Looker } from './matte';
 import { cards, LEAD, type Card } from './cards';
 import { drift, enter, leave, leaving, REST, type Part as Place, type Pose } from './choreo';
-import { amiss, compose, inkOf, judge, loose, remedy, onBare, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Standing, type Type, type Want } from './compose';
+import { amiss, compose, inkOf, judge, loose, remedy, onBare, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Standing, type Type, type Want, settled } from './compose';
 import { direct, seeded, units } from './director';
 import { VOICES, type VoiceName } from './fonts';
 import { dimmed, mix, reads, steady, type Ink, type Place as Under, type RGB } from './ink';
@@ -28,7 +28,7 @@ interface Scene {
   ink: Ink; shot: number; /** The camera as it was when the card was set, undone. */ undo: Cam;
   /** Behind the people (1) or in front of them (0), and which of the two it is going to. */
   depth: number; behind: boolean;
-  /** Seconds it has stood in the way, or been hidden. */ bad: number; dip: number; moves: number;
+  /** Seconds it has stood in the way, or been hidden. */ bad: number; dip: number; /** When they were last laid. */ laid: number; moves: number;
   /** Seconds it has been hard to read; the ink it had before, and when it changed. */ hard: number; inkWas: Ink | null; turned: number; /** When its letters last went from light to dark or back. */ flipped: number; /** It has an ink of its own. */ seen: boolean;
   /** Song time it was cut short at. */ ended: number;
   /** Share of it that lay on somebody when it was set. */ stood: number; /** Has come to the front of somebody in this shot, and stays there. */ stepped: boolean;
@@ -331,7 +331,7 @@ export class Stage {
     gl.generateMipmap(gl.TEXTURE_2D);
     const bone: Ink = { main: [1, 1, 1], quiet: [1, 1, 1], dark: false, paint: 'bone' };
     const key = card.words.find((w) => w.key) ?? card.words[0];
-    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hard: 0, inkWas: null, turned: 0, ended: Infinity, stood: 0, stepped: false, flipped: -10, seen: false, hitAt: key.start - LEAD, hit: false };
+    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, laid: -10, moves: 0, hard: 0, inkWas: null, turned: 0, ended: Infinity, stood: 0, stepped: false, flipped: -10, seen: false, hitAt: key.start - LEAD, hit: false };
   }
 
   /** Stage box to picture box, both 0..1, y down. */
@@ -356,7 +356,7 @@ export class Stage {
   /** Sets a card into the shot that is on now. */
   private place(s: Scene, slot: Slot, again = false) {
     const t0 = performance.now(), want = this.wants(s), set = compose(this.look_(), want);
-    s.set = set; s.behind = set.behind; s.depth = set.behind ? 1 : 0; s.shot = slot.shot; s.undo = back(slot.cam); s.bad = 0; if (again) s.moves++;
+    s.set = set; s.behind = set.behind; s.depth = set.behind ? 1 : 0; s.shot = slot.shot; s.undo = back(slot.cam); s.bad = 0; s.laid = this.last; if (again) s.moves++;
     const boxes = set.puts.map((p, i) => inkOf(want.words[i], p)), x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
     s.box = { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
     s.stood = onBody(this.look_(), boxes); s.stepped = false;
@@ -409,7 +409,7 @@ export class Stage {
   /** The card is up: what may still happen to it. On a cut it is set anew where it would hide a face or be hidden; within a shot, only for good reason. */
   private keep(s: Scene, slot: Slot, t: number, dt: number, cut: boolean) {
     // The eyes see a frame or two ahead of the stage: what they know of the next shot must wait for its cut.
-    if (slot.shot !== this.shot) return;
+    if (slot.shot !== this.shot || this.eyes.flashing) return;
     const want = this.wants(s), view = this.look_(), left = s.card.out - t;
     if (slot.shot !== s.shot) { s.shot = slot.shot; s.undo = STILL; }
     if (this.film) {
@@ -422,7 +422,7 @@ export class Stage {
       // Somebody has walked into words that stood free: the words let them by in front.
       if (!s.behind && want.mayHide && !foot && (face > 0.02 || head > 0.15 || (!s.stepped && body > s.stood + 0.05)) && judge(view, want, puts).behind) { s.behind = true; s.bad = 0; }
       // In a new shot it is set anew for less than it is within one, and there with less patience once than twice.
-      const fresh = cut || this.last - this.cutShown < 0.2;
+      const fresh = cut || (this.last - this.cutShown < 0.2 && settled(this.last, s.laid));
       const st: Standing = { behind: s.behind, mayHide: want.mayHide, lost: j.lost, worst: j.worst, face, bare: onBare(view, boxes), head, body, stood: s.stood, near: onFace(view, boxes, 0.6) > 0.01 };
       const bad = amiss(st, fresh) || (cut && !s.behind && !foot && head > 0.15) || (cut && s.set!.how === 'flank' && loose(view, boxes, s.set!.parts[0].to));
       s.bad = bad ? s.bad + dt : Math.max(0, s.bad - dt * 2);
@@ -442,7 +442,8 @@ export class Stage {
         if (!cut && s.ink.dark && !was.dark && s.hard < 0.6) { s.ink = was; this.lastInk = last; s.flipped = flipped; }
         else { if (s.ink !== was && !cut) { s.inkWas = was; s.turned = this.last; } s.hard = 0; }
       }
-      if (s.dip && this.last - s.dip > 0.1 && s.bad) this.place(s, slot, true);
+      // Once for each time they go out: laid anew with every frame of it, they would flicker from place to place.
+      if (s.dip && this.last - s.dip > 0.1 && s.bad && s.laid < s.dip) this.place(s, slot, true);
       if (s.dip && this.last - s.dip > 0.26) s.dip = 0;
     }
     s.depth += clamp((s.behind ? 1 : 0) - s.depth, -dt / 0.15, dt / 0.15);
@@ -553,7 +554,7 @@ export class Stage {
     this.reach = spans.length ? [clamp(Math.min(...spans.map((b) => b[0]))), clamp(Math.max(...spans.map((b) => b[1])))] : null;
     let depth = 0;
     for (const s of live) {
-      if (!s.set) { if (slot.shot === this.shot || t > s.card.in + 0.2) this.place(s, slot); else continue; } else this.keep(s, slot, t, dt, freshCut);
+      if (!s.set) { if ((slot.shot === this.shot && !this.eyes.flashing) || t > s.card.in + 0.2) this.place(s, slot); else continue; } else this.keep(s, slot, t, dt, freshCut);
       depth = Math.max(depth, s.depth);
       if (!s.hit && t >= s.hitAt) { s.hit = true; if (s.card.loud && this.o.look !== 'cinema' && !this.calm && t - s.hitAt < 0.2) { this.kick = 1; this.kickWay = -this.kickWay; } }
     }
@@ -561,7 +562,7 @@ export class Stage {
     const lerp = (a: number, b: number, s: number) => a + (b - a) * Math.min(1, dt / s);
     this.expose = lerp(this.expose, film ? 1 : on ? 0.72 : 0.97, 0.45);
     if (lead) {
-      const { ink } = lead, cinema = this.o.look === 'cinema', f = this.eyes, seen = slot.shot === this.shot, at = this.inPicture(lead.box.x, lead.box.y, lead.box.w, lead.box.h);
+      const { ink } = lead, cinema = this.o.look === 'cinema', f = this.eyes, seen = slot.shot === this.shot && !f.flashing, at = this.inPicture(lead.box.x, lead.box.y, lead.box.w, lead.box.h);
       if (seen) this.lightHere = lerp(this.lightHere, film ? f.over(f.light, ...at) : 0.25, freshCut ? 0.001 : 0.3);
       const to = ink.dark ? { lit: 0.25, skin: 0.25, air: 0.05, shine: 0 } : ink.paint === 'glow' ? { lit: 0.12, skin: 0.12, air: 0, shine: cinema ? 0.55 : 0.85 } : ink.paint === 'tint' ? { lit: 0.45, skin: 0.22, air: 0.05, shine: 0.2 } : { lit: 0.35, skin: 0.16, air: 0.05, shine: 0.1 };
       this.stuff = to; this.dark = lerp(this.dark, ink.dark ? 1 : 0, lead.turned ? 0.08 : 0.001);

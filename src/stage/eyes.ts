@@ -1,5 +1,6 @@
 // What the stage knows about the picture: where the people are, how bright each part is, its colours, how the
 // camera moves, and when the film cuts.
+import { Flashes } from './flash';
 import { hsl, strongest } from './colour';
 import { grid, headsOf, over, type Box, type Grid, dropped, alike, anotherShot } from './grid';
 import { STILL, TH, Tracker, TW, type Cam } from './track';
@@ -38,6 +39,10 @@ export class Eyes {
   private maskLight: Float32Array | null = null;
   /** How much the last frame differed from the one before it. */
   private changed = 0;
+  private flashes = new Flashes();
+  private owed = false;
+  /** A lamp has flashed, and the picture will be as it was in a moment: nothing is to be judged by it. */
+  get flashing() { return this.flashes.on; }
   /** Somebody's face is seen, but not in the outline. */
   missed = false;
   /** How sure the model is: masks of half-values are guesses. */
@@ -169,9 +174,13 @@ export class Eyes {
     this.lookedAt = now;
     if (this.seen % 3 === 0) this.findBars(d);
     this.camera = this.tracker.step(grey, (x, y) => over(this.person, x - 0.02, y - 0.03, 0.04, 0.06));
-    const cut = !!this.before && anotherShot(diff, this.changed, alike(this.before, next), this.tracker.sure) && now - this.cutAt > 0.2;
+    const other = !!this.before && anotherShot(diff, this.changed, alike(this.before, next), this.tracker.sure), said = this.flashes.step(other, this.before, next, GW, now), soon = now - this.cutAt <= 0.2;
+    // Cuts come no closer than that. One that did is made up for: the words must not stay as they were laid for a shot already gone.
+    if (said === 'cut' && soon) this.owed = true;
+    const cut = !soon && !this.flashes.on && (said === 'cut' || this.owed);
     this.changed = diff;
-    if (cut) { this.cutAt = now; this.camera = STILL; this.tracker.forget(); this.tracker.step(grey); }
+    if (said === 'flash') { this.camera = STILL; this.tracker.forget(); this.tracker.step(grey); }
+    if (cut) { this.owed = false; this.cutAt = now; this.camera = STILL; this.tracker.forget(); this.tracker.step(grey); }
     if (!cut) this.motion += (diff / Math.max(dt, 0.02) - this.motion) * Math.min(1, dt / 1.6);
     this.before = next;
     if (++this.seen % 10 === 0) {

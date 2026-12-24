@@ -65,7 +65,9 @@ export function sameSong(c: { title: string; artist: string }, names: Name[]): n
 
 /** Lines ready for the stage: gaps closed, ends known, repeats counted. */
 export function finish(raw: Copy['lines'], seconds: number): Line[] {
-  const lines = raw.filter((l) => l.start < seconds + 0.5).sort((a, b) => a.start - b.start);
+  const sorted = raw.filter((l) => l.start < seconds + 0.5).sort((a, b) => a.start - b.start);
+  // Two lines at once, whatever put them there, would only flash by one after the other: nobody sings this much this fast.
+  const lines = sorted.filter((l, i) => { const next = sorted[i + 1]; return !next?.text || l.text.length <= 10 || next.start - l.start >= 0.45; });
   const key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   const count = new Map<string, number>();
   for (const l of lines) if (l.text) count.set(key(l.text), (count.get(key(l.text)) ?? 0) + 1);
@@ -162,7 +164,7 @@ export function choose(copies: Copy[], info: VideoInfo, named: Named, captions: 
     const sung = c.lines.filter((l) => l.text);
     const shift = fitToCaptions(sung, captions);
     if (!shift) continue;
-    const spread = Math.max(...shift) - Math.min(...shift);
+    const known = shift.filter((d) => d !== null), spread = Math.max(...known) - Math.min(...known);
     if (!best || spread < best.spread) best = { copy: c, spread, lines: moved(sung, shift) };
   }
   return best ? { copy: best.copy, lines: best.lines, fit: 'captions' } : spelt();
@@ -201,7 +203,7 @@ export function withWords(got: Fitted, copies: Copy[], named: Named): Fitted {
   }
   return got;
 }
-const moved = (lines: Copy['lines'], shift: number[]): Copy['lines'] => lines.map((l, i) => ({ ...l, start: l.start + shift[i], ...(l.end ? { end: l.end + shift[i] } : {}), words: l.words?.map((w) => ({ ...w, start: w.start + shift[i], end: w.end + shift[i] })) ?? null }));
+const moved = (lines: Copy['lines'], shift: (number | null)[]): Copy['lines'] => lines.flatMap((l, i) => { const by = shift[i]; return by === null ? [] : [{ ...l, start: l.start + by, ...(l.end ? { end: l.end + by } : {}), words: l.words?.map((w) => ({ ...w, start: w.start + by, end: w.end + by })) ?? null }]; });
 
 /** Words English can't do without, and songs spelled out in our letters from Hindi, Tamil or Korean hardly have. */
 const ENGLISH = /^(?:the|you|your|my|and|of|are|this|that|with|for|will|we|don't|won't|i'm|i|it's|what|from|when)$/;
@@ -339,7 +341,7 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
     // A copy of the right length can still be timed to another cut: the captions have the last word.
     if (got.fit === 'length' && captions?.own?.length) {
       const sung = got.lines.filter((l) => l.text), shift = fitToCaptions(sung, captions.own, true);
-      if (shift && median(shift.map(Math.abs)) > 0.45) got = { ...got, lines: moved(sung, shift), fit: 'captions' };
+      if (shift && median(shift.filter((d) => d !== null).map(Math.abs)) > 0.45) got = { ...got, lines: moved(sung, shift), fit: 'captions' };
     }
   }
   if (!got) {

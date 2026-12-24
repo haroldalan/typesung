@@ -18,10 +18,10 @@ const far = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return 
 
 export interface Place { /** Mean brightness where it stands, 0..1, and its colour. */ light: number; /** The same under the word that has it brightest: a white shirt behind one of four. */ peak?: number; colour: RGB; /** How restless it is there, 0..1. */ busy: number; /** The shot's strongest colours. */ palette: { h: number; much: number }[] }
 
-/** Letters that went from light to dark or back stay so this long, s. Three flashes a second can bring on a seizure; this is under one in two. */
+/** Letters that have turned stay light this long, s, before they may go dark again. Three flashes a second can bring on a seizure; this allows one. Dark ones may turn light at once: in the dark they are gone. */
 export const STEADY = 1;
 /** The ink a card may have now. `since`: how long ago it last turned. */
-export const steady = (was: Ink, next: Ink, since: number): Ink => (was.dark !== next.dark && since >= 0 && since < STEADY ? was : next);
+export const steady = (was: Ink, next: Ink, since: number): Ink => (next.dark && !was.dark && since >= 0 && since < STEADY ? was : next);
 /** Dark letters need a bright, calm wall. On anything else they are lost, and light ones are not. */
 export const wantsDark = (p: Place) => p.light > 0.54 + 0.5 * Math.min(0.4, p.busy);
 /** How much of the light behind must go. */

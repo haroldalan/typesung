@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amiss, compose, inkOf, loose, onBare, onFace, remedy, stack, type Rect, type Shot, type Standing, type Type, type Want } from '../src/stage/compose';
+import { amiss, compose, inkOf, loose, onBare, onFace, remedy, settled, stack, type Rect, type Shot, type Standing, type Type, type Want } from '../src/stage/compose';
 import { alike, anotherShot, dropped, each, grid, headsOf, lifting, looksAt, nearer, whose, type Grid } from '../src/stage/grid';
 
 const W = 1600, H = 900;
@@ -138,5 +138,6 @@ describe('a line within a shot', () => {
   it('steps in front of a body, once, before it moves', () => { const s = { ...fine, worst: 0.9, lost: 0.6, body: 0.6 }; expect(remedy(s, 0.4, 0, 3, false)).toBe('front'); expect(remedy(s, 0.4, 0, 3, true)).toBe('move'); });
   it('never steps in front of a face, and leaves one soon', () => { const s = { ...fine, mayHide: false, worst: 0.9, lost: 0.6, face: 0.2, near: true }; expect(remedy(s, 0.25, 0, 1, false)).toBe('move'); });
   it('leaves a face the outline has missed, though it stands behind the people', () => { const s = { ...fine, face: 0.3, bare: 0.3 }; expect(amiss(s, false)).toBe(true); expect(remedy(s, 0.25, 0, 1, true)).toBe('move'); expect(amiss({ ...fine, face: 0.3 }, false)).toBe(false); });
+  it('is not laid twice in a moment', () => { expect(settled(10.1, 10)).toBe(false); expect(settled(10.5, 10)).toBe(true); });
   it('does not move when it is about to go', () => { expect(remedy({ ...fine, lost: 0.6, near: true }, 2, 0, 0.6, false)).toBe('stay'); });
 });

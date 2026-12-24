@@ -82,12 +82,36 @@ function byRhythm(lines: Timed[], caps: Caption[]): number | null {
 
 export const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
 
-/** Seconds to add to each line, or null when the captions can't say. */
-export function fitToCaptions(lines: Timed[], captions: Caption[], wordsOnly = false): number[] | null {
+/**
+ * A video with a verse cut out: what comes after it moves back, and the verse's own lines would land on top of lines
+ * that are sung. Lines come in the song's order or not at all. Between the last line heard before a cut and the first after
+ * it, those nearest to either are kept until the two sides meet; the rest was cut, and is null.
+ */
+export function inOrder(lines: Timed[], shift: number[], read: (number | null)[]): (number | null)[] {
+  const out: (number | null)[] = [...shift], heard = read.map((d, i) => d !== null && Math.abs(d - shift[i]) <= 1.2);
+  for (let i = 1; i < lines.length; i++) {
+    if (shift[i] > shift[i - 1] - 1) continue;
+    const early = shift[i - 1], late = shift[i];
+    let a = i - 1, b = i;
+    while (a > 0 && !heard[a] && shift[a - 1] === early) a--;
+    while (b < lines.length - 1 && !heard[b] && shift[b + 1] === late) b++;
+    for (let k = a + 1; k < b; k++) out[k] = null;
+    let from = a + 1, to = b - 1, begun = lines[a].start + early, until = lines[b].start + late;
+    while (from <= to) {
+      const x = lines[from].start + early, y = lines[to].start + late, fits = x < until - 1, may = y > begun + 1;
+      if (!fits && !may) break;
+      if (fits && (!may || x - begun <= until - y)) { out[from++] = early; begun = x; } else { out[to--] = late; until = y; }
+    }
+  }
+  return out;
+}
+
+/** Seconds to add to each line, or null when the captions can't say. A line that is null was cut from the video. */
+export function fitToCaptions(lines: Timed[], captions: Caption[], wordsOnly = false): (number | null)[] | null {
   const caps = sungCaptions(captions);
   const read = byText(lines, caps);
   const settled = read && settle(read);
-  if (settled || wordsOnly) return settled;
+  if (settled || wordsOnly) return settled && inOrder(lines, settled, read!);
   // Lines that read right but disagree on the shift: captions that break in the middle of lines. Their scraps still tell.
   const d = byScraps(lines, caps) ?? (read ? null : byRhythm(lines, caps));
   return d === null ? null : lines.map(() => d);

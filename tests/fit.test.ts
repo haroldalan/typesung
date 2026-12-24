@@ -6,7 +6,7 @@ const song = (() => { let t = 10; return Array.from({ length: 30 }, (_, i) => { 
 describe('fitToCaptions', () => {
   it('finds an intro', () => {
     const got = fitToCaptions(song, song.map((l) => ({ start: l.start + 31.4 + (rnd() - 0.5) * 0.3, end: l.start + 34, text: l.text })))!;
-    for (const d of got) expect(Math.abs(d - 31.4)).toBeLessThan(0.3);
+    for (const d of got) expect(Math.abs(d! - 31.4)).toBeLessThan(0.3);
   });
   it('finds a scene in the middle', () => {
     const got = fitToCaptions(song, song.map((l, i) => ({ start: l.start + 5 + (i >= 15 ? 22 : 0), end: l.start + 8, text: l.text })))!;
@@ -47,8 +47,27 @@ describe('captions a machine misheard', () => {
   it('still say so when heard well but broken in the middle of lines', () => {
     const s = make(11), all = s.lines.flatMap((l) => [...l.text].map((c, k) => ({ c, t: l.start + 23 + k * 0.4 })));
     const caps = []; for (let i = 5; i < all.length; i += 17) caps.push({ start: all[i].t, end: all[i].t + 5, text: all.slice(i, i + 17).map((x) => x.c).join('') });
-    const fit = fitToCaptions(s.lines, caps); expect(fit).not.toBeNull(); for (const d of fit!) expect(Math.abs(d - 23)).toBeLessThan(0.8);
+    const fit = fitToCaptions(s.lines, caps); expect(fit).not.toBeNull(); for (const d of fit!) expect(Math.abs(d! - 23)).toBeLessThan(0.8);
   });
   it('say nothing about another song', () => { for (let k = 1; k <= 12; k++) expect(byScraps(make(k * 101).lines, misheard(make(k * 977 + 5), 9, 0.8))).toBeNull(); });
   it('are not used to move a song that already fits by its length', () => { const s = make(7); expect(fitToCaptions(s.lines, misheard(s, 0.6, 0.5), true)).toBeNull(); });
+});
+
+describe('a video with a verse cut out', () => {
+  // Lines of a song with a chorus that comes round; the video leaves out what is sung from 60 s to 120 s.
+  const words = ['silver harbour', 'letters by the window', 'counting every lantern', 'nobody was awake', 'carry me over', 'ferry in the evening', 'radio still playing', 'balcony and morning', 'thread along the shore', 'matches in the wind'];
+  const lines = Array.from({ length: 45 }, (_, i) => ({ start: 5 + i * 4, text: i % 9 > 6 ? words[i % 9 - 7] : `${words[(i * 7) % 10]} ${words[(i * 3 + 1) % 10]} ${i}` }));
+  const cut = (l: { start: number }) => l.start >= 60 && l.start < 120, later = (l: { start: number }) => l.start >= 120;
+  const caps = (every: number) => lines.flatMap((l, i) => (cut(l) || i % every === 1 ? [] : [{ start: l.start - (later(l) ? 60 : 0), end: l.start - (later(l) ? 60 : 0) + 3, text: l.text }]));
+  it('loses that verse, and never shows two lines at once', () => {
+    for (const every of [3, 4, 99]) {
+      const got = fitToCaptions(lines, caps(every))!, times = lines.flatMap((l, i) => (got[i] === null ? [] : [l.start + got[i]!]));
+      const wrong = lines.filter((l, i) => !cut(l) && (got[i] === null || Math.abs(got[i]! - (later(l) ? -60 : 0)) > 0.6));
+      // Only a line at the very cut that the captions missed may be taken for its neighbour across it.
+      expect(wrong.length).toBeLessThanOrEqual(1); for (const l of wrong) expect(lines.indexOf(l) % every).toBe(1);
+      expect(lines.filter((l, i) => cut(l) && got[i] !== null).length).toBeLessThanOrEqual(1);
+      for (let i = 1; i < times.length; i++) expect(times[i] - times[i - 1]).toBeGreaterThan(1);
+    }
+  });
+  it('and with nothing cut, every line stays', () => expect(fitToCaptions(lines, lines.map((l) => ({ start: l.start + 7, end: l.start + 10, text: l.text })))).not.toContain(null));
 });

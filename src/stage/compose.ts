@@ -185,6 +185,8 @@ export function loose(s: Shot, boxes: Rect[], at: number): boolean {
   const a = union(boxes.slice(0, at)), b = union(boxes.slice(at)), x = a.x + a.w, y = Math.min(a.y, b.y), gap = { x, y, w: b.x - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
   return gap.w > 0 && onBody(s, [gap]) < 0.12 && onFace(s, [gap]) < 0.1;
 }
+/** Words laid a moment ago are left where they are, though the eyes think better of it: a hop on top of a hop is a flicker. */
+export const settled = (now: number, laid: number): boolean => now - laid > 0.4;
 /** What is done about it within a shot, after so many seconds of it. A line that jumps is worse than a word hidden for a moment by somebody passing:
  *  it waits; then steps in front of them, once, if it is not a face it would cover; and moves only if that can't be done. */
 export function remedy(s: Standing, bad: number, moves: number, left: number, stepped: boolean): 'stay' | 'front' | 'move' {
