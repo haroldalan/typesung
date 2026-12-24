@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APART, dimmed, luma, mix, plain, type Place, type RGB } from '../src/stage/ink';
+import { APART, dimmed, luma, mix, plain, ripe, type Place, type RGB } from '../src/stage/ink';
 import { hsl } from '../src/stage/colour';
 
 const palette = [{ h: 180, much: 0.2 }, { h: 345, much: 0.1 }];
@@ -33,5 +33,9 @@ describe('one bright spot', () => {
   });
 });
 it('makes blue on black light enough for an eye', () => {
-  for (const h of [225, 240, 255, 350]) { const c = mix({ light: 0.03, colour: [0.03, 0.03, 0.03], busy: 0.02, palette: [{ h, much: 0.2 }] }, 'tint', false, null); expect(c.paint).toBe('tint'); expect(plain(c.main, 0.03)).toBeGreaterThan(5.7); }
+  for (const h of [225, 240, 255, 350]) { const c = mix({ light: 0.03, colour: [0.03, 0.03, 0.03], busy: 0.02, palette: [{ h, much: 0.2 }] }, 'tint', false, null); expect(c.paint).toBe('tint'); expect(plain(c.main, 0.03)).toBeGreaterThan(7.5); }
+});
+it('prints yellow as gold, and never darkens it to mud', () => {
+  expect(ripe(60).h).toBeLessThan(50); expect(ripe(200)).toEqual({ h: 200, s: 0.95 }); expect(ripe(120).s).toBeLessThan(0.8);
+  expect(mix({ light: 0.85, colour: [0.85, 0.85, 0.85], busy: 0.02, palette: [{ h: 58, much: 0.2 }] }, 'tint', false, null).paint).toBe('bone');
 });

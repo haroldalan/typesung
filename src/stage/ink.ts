@@ -25,24 +25,33 @@ export const dimmed = (ink: Ink, p: Place): number => (ink.dark ? 0 : Math.min(M
 /** Can it be read there? */
 export const reads = (ink: Ink, p: Place): boolean => (ink.dark ? p.light - Math.max(luma(ink.main), luma(ink.quiet)) > APART * 0.9 && p.light > 0.5 : Math.min(luma(ink.main), luma(ink.quiet)) - glare(p) * (1 - MOST) > APART * 0.8 && p.light < 0.74);
 
+/** A colour as it is printed, not as a lamp gives it: pure yellow turns to gold, and green is held back. */
+export function ripe(h: number): { h: number; s: number } {
+  h = ((h % 360) + 360) % 360;
+  return h > 46 && h < 75 ? { h: 46 + (h - 46) * 0.12, s: 0.95 } : h >= 75 && h < 165 ? { h, s: 0.72 } : { h, s: 0.95 };
+}
+
 export function mix(p: Place, paint: Paint, duo: boolean, before: Ink | null): Ink {
   // The same colour for as long as it can be read: a song doesn't change its mind with every line.
   if (before && (before.paint === paint || before.paint === 'bone') && reads(before, p) && !(before.dark && !wantsDark(p)) && (before.paint === paint || !p.palette.some((c) => c.much > 0.03))) return before;
   const dark = wantsDark(p), [uh, us] = toHsl(...p.colour), tone = p.palette[0]?.h ?? 40;
   // The white of a film is never white, and its black never black.
-  const bone: RGB = dark ? hsl(tone, 0.45, 0.08) : hsl(tone, 0.32, 0.93);
+  const bone: RGB = dark ? hsl(tone > 38 && tone < 165 ? 28 : tone, 0.3, 0.07) : hsl(tone, 0.32, 0.93);
   // A colour the shot has, but not the one it stands on.
   const own = p.palette.find((c) => c.much > 0.012 && !(us > 0.22 && far(c.h, uh) < 40));
   if (paint === 'bone' || !own) return { main: bone, quiet: bone, dark, paint: 'bone' };
+  // Darkened, yellow is mud.
+  if (dark && own.h > 38 && own.h < 80) return { main: bone, quiet: bone, dark, paint: 'bone' };
+  const { h, s } = ripe(own.h);
   if (paint === 'glow' && !dark) {
     // Blue light is dark light: it is made paler until it can be read.
-    let l = 0.76; while (l < 0.9 && luma(hsl(own.h, 0.96, l)) - glare(p) * (1 - MOST) < APART * 0.95) l += 0.02;
-    const main = hsl(own.h, 0.96, l);
+    let l = 0.76; while (l < 0.9 && (luma(hsl(h, s, l)) - glare(p) * (1 - MOST) < APART * 0.95 || plain(hsl(h, s, l), glare(p) * (1 - MOST)) < 8)) l += 0.02;
+    const main = hsl(h, s, l);
     return { main, quiet: duo ? bone : main, dark, paint };
   }
   const under = dark ? p.light : glare(p) * (1 - MOST);
   let main: RGB | null = null;
-  for (let l = dark ? 0.4 : 0.54; dark ? l > 0.12 : l < 0.86; l += dark ? -0.02 : 0.02) { const c = hsl(own.h, dark ? 0.9 : 0.95, l); if (dark ? p.light - luma(c) > APART : luma(c) - under > APART * (p.light < 0.12 ? 0.55 : p.light < 0.35 ? 0.8 : 1.05) && plain(c, under) > 5.8) { main = c; break; } }
+  for (let l = dark ? 0.4 : 0.54; dark ? l > 0.12 : l < 0.86; l += dark ? -0.02 : 0.02) { const c = hsl(h, dark ? s * 0.95 : s, l); if (dark ? p.light - luma(c) > APART : luma(c) - under > APART * (p.light < 0.12 ? 0.55 : p.light < 0.35 ? 0.8 : 1.05) && plain(c, under) > (dark ? 5.8 : 7.6)) { main = c; break; } }
   if (!main) return { main: bone, quiet: bone, dark, paint: 'bone' };
   return { main, quiet: duo ? bone : main, dark, paint: 'tint' };
 }

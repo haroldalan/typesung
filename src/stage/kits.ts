@@ -48,5 +48,6 @@ export function kitFor(song: Song, look: Look): Kit {
   const pool = look !== 'cinema' && rate > 15 ? all.filter((k) => k.name !== 'wide') : all;
   const base = pool[Math.floor(rnd() * pool.length)], p = rnd();
   const paint: Paint = look === 'cinema' ? (p < 0.62 ? 'bone' : p < 0.85 ? 'glow' : 'tint') : p < 0.52 ? 'tint' : 'glow';
-  return { ...base, paint, duo: rnd() < 0.45 };
+  // Colour says which word matters, so it is kept for that one.
+  return { ...base, paint, duo: true };
 }

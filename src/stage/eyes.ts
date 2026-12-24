@@ -192,14 +192,15 @@ export class Eyes {
     const row = Array.from({ length: TH }, (_, y) => lit((x) => y * TW + x, TW)), column = Array.from({ length: TW }, (_, x) => lit((y) => y * TW + x, TH));
     for (const r of row) if (r > 0.12) bright++;
     // A dark shot says nothing about where the picture ends.
-    if (bright < TH * 0.45) return;
+    if (bright < TH * 0.36) return;
     this.looks++;
     row.forEach((r, y) => { this.rows[y] = Math.max(this.rows[y] * 0.93, r); }); column.forEach((r, x) => { this.columns[x] = Math.max(this.columns[x] * 0.93, r); });
     const ends = (a: Float32Array, n: number) => { let p = 0, q = 0; while (p < n / 2 && a[p] < 0.12) p++; while (q < n / 2 && a[n - 1 - q] < 0.12) q++; return [p, q]; };
     const [top, foot] = ends(this.rows, TH), [left, right] = ends(this.columns, TW);
     // Both alike, neither a sliver nor most of the picture, and seen often enough to be sure.
     this.sides = this.looks >= 4 && Math.min(left, right) >= 3 && left <= TW * 0.36 && Math.abs(left - right) <= 2 ? (Math.max(left, right) + 0.5) / TW : 0;
-    this.bars = this.looks >= 4 && Math.min(top, foot) >= 2 && top <= TH * 0.2 && Math.abs(top - foot) <= 2 ? (Math.max(top, foot) + 0.5) / TH : 0;
+    // Very wide films there are, too, but a lit strip in the dark looks like one: that takes longer to believe.
+    this.bars = this.looks >= (top > TH * 0.2 ? 14 : 4) && Math.min(top, foot) >= 2 && top <= TH * 0.3 && Math.abs(top - foot) <= 2 ? (Math.max(top, foot) + 0.5) / TH : 0;
     if (this.bars) { this.keepOut = this.bars; this.keptAt = this.lookedAt; } else if (this.lookedAt - this.keptAt > 50) this.keepOut = 0;
   }
   /** Some films go from wide to full and back with every cut: words keep out of the bars of the last minute. */
