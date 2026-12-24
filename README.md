@@ -1,8 +1,8 @@
 # Typesung
 
-Play a song on YouTube and its video becomes a lyric video, by itself. The film stays as it was graded; the words are set into it as type, tucked behind the singer where all of a line can still be read, and in front where it could not.
+Play a song on YouTube and its video becomes a lyric video, by itself, as if somebody had sat down with the film and set type into it.
 
-A line gets one place and keeps it while the film cuts beneath it. It moves only if a face ends up under the words, and then once. Verses are set in one size from beginning to end; large type is for the lines the song returns to. Those lines also move: each has an entrance of its own, the next line pushes it out, and they open up further each time they come back. Verses keep still, and so does everything for a listener whose computer asks for less movement.
+Words come as they are sung, a breath at a time. Each breath is laid out for the shot it falls in: beside the singer, on both sides of them, right across the frame behind them, or low in front where there is no other room, and never over a face that could be found. People pass in front of the words. The words move with the camera, are lit by what is behind them, and are coloured from the shot itself, light or dark as it needs. When the film cuts, they are laid out again for the next shot. Every song has a type, a way of moving and a way of colouring of its own, and loud lines are set larger than spoken ones. A song with only a cover gets a slow field of the cover's colours to stand in. For a listener whose computer asks for less movement, words only fade.
 
 - **Asks first**: on the first song it says what is sent and to whom. Nothing is looked up before "Turn on". The test build has said yes already.
 - **Which videos**: only ones that look like songs are ever looked up, by title and artist. If no lyrics fit the video's timing, YouTube is left as it is. Switched off, nothing is looked up at all.
@@ -24,10 +24,11 @@ A line gets one place and keeps it while the film cuts beneath it. It moves only
     node tools/live/driver.mjs .output/chrome-mv3-devkit   # a test Chrome with a profile of its own
     node tools/live/look.mjs <videoId> <second> <shift>    # contact sheet in shots/
 
+    node tools/live/reel.mjs <dir> <videoId>:<from>:<seconds> ...  # films it as it plays: an mp4 and a contact sheet of each
     node tools/live/steady.mjs <videoId> [from] [seconds]  # counts how often lines move, change or cover a face
 
 To check the shipping build as a new listener gets it: `node tools/live/fresh.mjs [videoId]`.
 
-`src/stage` draws (WebGL2): `director.ts` decides how large a line is said, `placing.ts` where it stands, `choreo.ts` how it moves. `src/background` finds and times the lyrics, `src/content` watches the page.
+`src/stage` draws (WebGL2): `cards.ts` cuts the lyrics into breaths, `director.ts` says which are loud, `kits.ts` gives the song its type and manner, `eyes.ts` and `track.ts` watch the picture and the camera, `compose.ts` lays a card out in the shot, `ink.ts` colours it, `choreo.ts` moves it, `stage.ts` puts it together. `src/background` finds and times the lyrics, `src/content` watches the page.
 
 YouTube stops serving video to a remote-controlled browser after about a minute, and gives it empty captions. `shift` lays later lyrics over the first minute; caption fitting is covered by `tests/fit.test.ts`.
