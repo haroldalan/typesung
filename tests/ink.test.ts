@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest';
+import { APART, dimmed, luma, mix, type Place, type RGB } from '../src/stage/ink';
+import { hsl } from '../src/stage/colour';
+
+const palette = [{ h: 180, much: 0.2 }, { h: 345, much: 0.1 }];
+const place = (light: number, busy = 0.03, colour: RGB = [light, light, light]): Place => ({ light, busy, colour, palette });
+
+describe('mix', () => {
+  it('can be read on anything, in every paint', () => {
+    for (const paint of ['tint', 'glow', 'bone'] as const) for (const duo of [true, false]) for (const busy of [0, 0.1, 0.3]) for (let l = 0; l <= 1; l += 0.05) {
+      const p = place(l, busy), ink = mix(p, paint, duo, null), behind = l * (1 - dimmed(ink, p));
+      for (const c of [ink.main, ink.quiet]) expect(Math.abs(luma(c) - behind), `${paint} on ${l.toFixed(2)}, busy ${busy}`).toBeGreaterThan(APART * 0.5);
+    }
+  });
+  it('is dark only on a bright, calm wall', () => { expect(mix(place(0.8), 'bone', false, null).dark).toBe(true); expect(mix(place(0.5, 0.2), 'tint', false, null).dark).toBe(false); expect(mix(place(0.2), 'tint', false, null).dark).toBe(false); });
+  it('takes a colour of the shot, and not the one it stands on', () => {
+    const on = mix(place(0.3, 0.03, hsl(182, 0.8, 0.3)), 'tint', false, null);
+    expect(on.main[0]).toBeGreaterThan(on.main[1]);
+  });
+  it('keeps its colour while it can be read, and gives it up when it cannot', () => {
+    const a = mix(place(0.2), 'tint', false, null);
+    expect(mix({ ...place(0.25), palette: [{ h: 90, much: 0.3 }] }, 'tint', false, a)).toBe(a);
+    expect(mix(place(0.9), 'tint', false, a)).not.toBe(a);
+    const dark = mix(place(0.85), 'tint', false, null);
+    expect(mix(place(0.45, 0.15), 'tint', false, dark).dark).toBe(false);
+  });
+});

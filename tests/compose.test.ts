@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { compose, inkOf, onFace, stack, type Rect, type Shot, type Type, type Want } from '../src/stage/compose';
+import { grid, type Grid } from '../src/stage/grid';
+
+const W = 1600, H = 900;
+const word = (n: number, o: Partial<Type> = {}): Type => ({ left: 0, right: n * 0.5, up: 1, down: 0, n, light: false, key: false, rel: 1, space: 0.25, ...o });
+/** Somebody standing between two columns, 0..1, from `top` down. */
+function shot(people: [number, number, number][], faces: Rect[] = []): Shot {
+  const person: Grid = grid(32, 18);
+  for (let j = 0; j < 18; j++) for (let i = 0; i < 32; i++) if (people.some(([a, b, top]) => (i + 0.5) / 32 > a && (i + 0.5) / 32 < b && (j + 0.5) / 18 > top)) person.data[j * 32 + i] = 1;
+  return { person, faces, usual: grid(32, 18), busy: () => 0.02, toPicture: (x, y, w, h) => [x / W, y / H, w / W, h / H] };
+}
+const want = (o: Partial<Want> = {}): Want => ({ W, H, frame: { x: 0, y: 0, w: W, h: H }, words: [word(5), word(2, { light: true, rel: 0.5 }), word(6, { key: true, rel: 1.4 })], tall: 250, least: 60, lead: 0.15, hang: false, step: false, mayHide: true, loud: true, known: false, beneath: 0, before: null, whim: 0.3, ...o });
+const boxes = (a: Want, s: ReturnType<typeof compose>) => s.puts.map((p, i) => inkOf(a.words[i], p));
+
+const shots: Record<string, Shot> = {
+  nobody: shot([]), 'on the right': shot([[0.6, 0.95, 0.15]], [{ x: 0.7, y: 0.2, w: 0.12, h: 0.22 }]), 'on the left': shot([[0.05, 0.4, 0.15]], [{ x: 0.15, y: 0.2, w: 0.12, h: 0.22 }]),
+  'in the middle': shot([[0.38, 0.62, 0.1]], [{ x: 0.45, y: 0.15, w: 0.1, h: 0.2 }]), 'a face that fills it': shot([[0.12, 0.88, 0]], [{ x: 0.3, y: 0.1, w: 0.4, h: 0.7 }]), 'a row of people': shot([[0.1, 0.25, 0.4], [0.35, 0.5, 0.35], [0.55, 0.7, 0.4], [0.75, 0.9, 0.4]]),
+};
+describe('compose', () => {
+  for (const [name, s] of Object.entries(shots)) for (const mayHide of [true, false]) for (const loud of [true, false]) it(`${name}, ${mayHide ? 'behind' : 'in front'}, ${loud ? 'loud' : 'spoken'}`, () => {
+    const a = want({ mayHide, loud, tall: loud ? 250 : 140 }), set = compose(s, a), all = boxes(a, set);
+    expect(set.puts.length).toBe(3);
+    for (const b of all) { expect(b.x).toBeGreaterThanOrEqual(-1); expect(b.x + b.w).toBeLessThanOrEqual(W + 1); expect(b.y).toBeGreaterThanOrEqual(-1); expect(b.y + b.h).toBeLessThanOrEqual(H + 1); }
+    if (!set.behind) expect(onFace(s, all)).toBeLessThan(0.05); else expect(set.lost).toBeLessThanOrEqual(0.2);
+    // No two words lie on each other.
+    for (let i = 0; i < 3; i++) for (let j = 0; j < i; j++) { const p = all[i], q = all[j]; expect(Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x) > 2 && Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y) > 2).toBe(false); }
+  });
+  it('stands in the picture, not on its black bars', () => {
+    const frame = { x: 0, y: 130, w: W, h: 640 }, a = want({ frame });
+    for (const s of Object.values(shots)) for (const b of boxes(a, compose(s, a))) { expect(b.y).toBeGreaterThanOrEqual(130); expect(b.y + b.h).toBeLessThanOrEqual(770); }
+  });
+});
+describe('stack', () => {
+  it('fills its box and stays in it', () => { const s = stack([word(4), word(7), word(3)], 800, 500, 400, { lead: 0.15, hang: false, align: 'left', step: false })!; expect(s.w).toBeLessThanOrEqual(801); expect(s.h).toBeLessThanOrEqual(501); expect(Math.max(s.w / 800, s.h / 500)).toBeGreaterThan(0.95); });
+});

@@ -34,51 +34,44 @@ void main(){
  float m = smoothstep(.42,.80, sum/max(w,1e-4));
  o = vec4(mix(m, texture(prev,uv).r, carry)); }`;
 
-/** One word. Position in stage pixels, y down. */
-export const WORD_VS = `in vec2 a; out vec2 q; out vec2 screen; uniform vec4 rect; uniform vec2 stage; uniform vec3 turn; uniform vec2 pivot; uniform vec2 shift; uniform vec2 grow;
-void main(){ q = a*(1.+2.*grow)-grow; vec2 p = rect.xy + q*rect.zw; p = pivot + (p-pivot)*turn.x + shift; 
- float c=cos(turn.y), s=sin(turn.y); vec2 r=p-pivot-shift; p = pivot+shift+vec2(c*r.x-s*r.y, s*r.x+c*r.y);
- screen = p/stage; gl_Position = vec4(screen.x*2.-1., 1.-screen.y*2., 0., 1.); }`;
-export const WORD_FS = `in vec2 q; in vec2 screen; out vec4 o; 
-uniform sampler2D atlas; uniform sampler2D world; uniform vec4 at; uniform vec2 atlasPx; uniform vec4 inkBox;
-uniform vec3 sung; uniform vec3 unsung; uniform float unsungAlpha; uniform float glass; uniform float fill; uniform float soft; uniform float alpha; uniform float blur; uniform float rise; uniform float heat; uniform float line; uniform float sheen; uniform float halo; uniform vec3 smear;
+/** Letters, many at a time. Positions in stage pixels, y down. */
+export const WORD_VS = `in vec2 a; uniform vec2 stage;
+in vec4 i0; // middle x y, half width and height, before it is moved
+in vec4 i1; // where it is on the sheet
+in vec4 i2; // size, cos and sin of the turn, alpha
+in vec4 i3; // colour, heat
+in vec4 i4; // where it was while the shutter was open: shift, in half sizes; its size then against now; blur, px
+in vec4 i5; // sunk, ink top and bottom in the quad (0..1), px of the sheet per stage px
+out vec2 q; out vec2 world; flat out vec4 at; flat out vec4 col; flat out vec4 smear; flat out vec4 cut; flat out vec2 k; flat out vec2 half_;
+void main(){ vec2 grow = 1. + abs(i4.xy) + max(0., i4.z-1.) + i4.w*2.2/max(i0.zw, vec2(1.));
+ vec2 p = (a*2.-1.)*grow; q = p*.5+.5; vec2 d = p*i0.zw*i2.x; d = vec2(i2.y*d.x-i2.z*d.y, i2.z*d.x+i2.y*d.y); world = i0.xy + d;
+ at = i1; col = i3; smear = i4; cut = i5; k = vec2(i2.w, i2.x); half_ = i0.zw;
+ gl_Position = vec4(world.x/stage.x*2.-1., 1.-world.y/stage.y*2., 0., 1.); }`;
+export const WORD_FS = `in vec2 q; in vec2 world; flat in vec4 at; flat in vec4 col; flat in vec4 smear; flat in vec4 cut; flat in vec2 k; flat in vec2 half_; out vec4 o;
+uniform sampler2D sheet;
 ${NOISE}
-float cov(vec2 p, float lod){ if(p.x<0.||p.y<0.||p.x>1.||p.y>1.) return 0.; vec2 u = at.xy + p*at.zw; return textureLod(atlas, u, lod).r; }
+float cov(vec2 p, float lod){ if(p.x<0.||p.y<0.||p.x>1.||p.y>1.) return 0.; return textureLod(sheet, at.xy+p*at.zw, lod).r; }
 void main(){
- vec2 p = q; 
- // Rising out of its own baseline, or coming down from above its cap line; and leaving the same ways.
- float inkTop = inkBox.y, inkH = inkBox.w;
- p.y -= rise*inkH*1.08;
- float clip = rise>.001 ? smoothstep(inkTop+inkH*1.09, inkTop+inkH*1.06, q.y) : rise<-.001 ? smoothstep(inkTop-inkH*.09, inkTop-inkH*.06, q.y) : 1.;
- float lod = max(0., log2(max(blur,1.)));
- float c;
- if(smear.z>0.){ // moving: where it has been while the shutter was open. smear: shift, and size then against size now.
-  float n = hash(gl_FragCoord.xy); c = 0.; vec2 m = inkBox.xy+inkBox.zw*.5; vec2 was = m+(p-m)*smear.z+smear.xy;
-  for(int i=0;i<12;i++) c += cov(mix(p, was, (float(i)+n)/12.), max(0.,lod)); c /= 12.; }
- else if(blur>1.){ vec2 r = blur/(at.zw*atlasPx); c=0.; float n = hash(gl_FragCoord.xy)*6.283;
-  for(int i=0;i<8;i++){ float t=float(i)*.785+n; c+=cov(p+vec2(cos(t),sin(t))*r*(.35+.65*fract(float(i)*.618)), max(0.,lod-1.)); } c/=8.; }
- else c = cov(p, 0.);
- c *= clip; float around = 0.;
- if(halo>0.){ vec2 h = inkBox.w*.16/vec2(at.z*atlasPx.x/(at.w*atlasPx.y),1.); for(int i=0;i<8;i++){ float t=float(i)*.785; around += cov(p+vec2(cos(t),sin(t))*h*.7, 3.); } around = smoothstep(0.,.55,around/8.)*halo*alpha*mix(.6,1.,unsungAlpha)*mix(clip, 1., smoothstep(.2,0.,abs(rise))); }
- if(c<.002&&around<.002) discard;
- float x = (p.x-inkBox.x)/inkBox.z;
- float s = fill>=1. ? 1. : fill<=0. ? 0. : smoothstep(fill+soft, fill-soft, x);
- // Unsung: frosted glass that takes its light from the picture behind it.
- vec2 e = 2.5/(at.zw*atlasPx);
- float rim = clamp((cov(p+vec2(e.x,e.y),0.)-cov(p-vec2(e.x,e.y),0.))*-1., -1., 1.);
- vec3 behind = texture(world, vec2(screen.x, 1.-screen.y) + rim*.012).rgb;
- vec3 frost = mix(unsung, behind*.72+.05+.13*(1.-smoothstep(.0,.35,luma(behind))), glass) + max(rim,0.)*.6*glass;
- float edge = fill>0.&&fill<1. ? exp(-pow((x-fill)*7.,2.)) : 0.;
- vec3 lit = sung*(1.+heat*.55+edge*.35);
- lit += sheen*.10*(1.-q.y);
- vec3 col = mix(frost, lit, s);
- float al = c*alpha*mix(unsungAlpha, 1., max(s, edge*.4));
- o = vec4(col*al, al+around*(1.-al)); }`;
+ // Rising out of its baseline (sunk > 0) or up through its cap line (< 0), and cut off there.
+ vec2 p = q; float tall = cut.z-cut.y; p.y -= cut.x*tall*1.12;
+ float clip = cut.x>.002 ? smoothstep(cut.z+tall*.05, cut.z+tall*.02, q.y) : cut.x<-.002 ? smoothstep(cut.y-tall*.05, cut.y-tall*.02, q.y) : 1.;
+ float base = max(0., log2(cut.w/max(k.y,.01))); // the sheet is drawn larger than it is shown
+ float blur = smear.w, c, n = hash(gl_FragCoord.xy);
+ float lod = base + max(0., log2(max(blur*.45,1.)));
+ if(abs(smear.x)+abs(smear.y)+abs(smear.z-1.) > .004){ c = 0.; for(int i=0;i<14;i++){ float f=(float(i)+n)/14.; vec2 r = (p-.5)*mix(1.,smear.z,f)+.5+smear.xy*.5*f; c += cov(r, lod+.6); } c /= 14.; }
+ else if(blur>.6){ c = 0.; vec2 r = blur/(half_*2.); for(int i=0;i<16;i++){ float f=float(i)+n, w=sqrt((float(i)+.5)/16.)*1.5; c += cov(p+vec2(cos(f*2.39996),sin(f*2.39996))*r*w, lod); } c /= 16.; }
+ else c = cov(p, base);
+ float al = c*clip*k.x;
+ if(al<.002) discard;
+ o = vec4(col.rgb*(1.+col.a)*al, al); }`;
 
-/** Puts it together: picture, words, the person in front of them, words in front of everyone. */
+/** Puts it together: picture, words, the people in front of them, words in front of everyone. */
 export const SCENE = `in vec2 uv; out vec4 o;
 uniform sampler2D vid; uniform sampler2D near; uniform sampler2D far; uniform sampler2D matte; uniform sampler2D rough; uniform sampler2D back; uniform sampler2D front; uniform sampler2D glow; uniform sampler2D shade;
-uniform vec4 crop; uniform vec4 maskCrop; uniform float expose; uniform float scrim; uniform float depth; uniform float field; uniform float time; uniform float aspect; uniform vec3 accent; uniform float pulse; uniform float dark; uniform float level; uniform vec4 cover; uniform float coverOn; uniform float gain; uniform vec4 coverCrop;
+uniform vec4 crop; uniform vec4 maskCrop; uniform float expose; uniform float dim; uniform float depth; uniform float field; uniform float time; uniform float aspect; uniform vec3 accent; uniform float pulse; uniform float level; uniform vec4 cover; uniform float coverOn; uniform float gain; uniform vec4 coverCrop;
+uniform vec2 px; uniform vec2 softness; // how soft the letters are, behind and in front: px of the stage
+uniform float light; // the light around the words, mean, 0..1
+uniform float lit; uniform float skin; uniform float air; uniform float shine; uniform float dark; uniform float frame;
 ${NOISE}
 // A still picture becomes weather: its own colours, folded over themselves and lit from inside.
 vec3 flow(vec2 u){
@@ -99,18 +92,24 @@ vec3 flow(vec2 u){
  c += accent*accent*(g1*.46+g2*.30)*(1.+.35*pulse+.4*level);
  float fold = noise(p*2.1+w*4.+w2*3.+t); c *= .52+.78*smoothstep(.15,.85,fold);
  c = c*c*(3.-2.*min(c,1.))*.55+c*.55; return c/(1.+c*.4); }
+/** Letters as soft as the film they stand in: no film is as sharp as type. */
+vec4 word(sampler2D s, vec2 u, float r){ if(r<.05) return texture(s,u); vec2 d = px*r;
+ return texture(s,u)*.28 + (texture(s,u+vec2(d.x,0.))+texture(s,u-vec2(d.x,0.))+texture(s,u+vec2(0.,d.y))+texture(s,u-vec2(0.,d.y)))*.12 + (texture(s,u+d*.75)+texture(s,u-d*.75)+texture(s,u+vec2(d.x,-d.y)*.75)+texture(s,u+vec2(-d.x,d.y)*.75))*.06; }
 void main(){
  vec2 u = crop.xy+uv*crop.zw;
+ float inside = step(0.,u.x)*step(u.x,1.)*step(0.,u.y)*step(u.y,1.);
  vec3 v = texture(vid,u).rgb;
  v = mix(v, v*v*(3.-2.*v), .22*field);
- vec3 plain = v;
- if(field>0.) { vec3 f = flow(uv); v = mix(v, f, field); }
- v *= expose;
- float sh = texture(shade, uv).a;
- float sc = scrim*smoothstep(0.,.42,sh);
- vec3 bg = dark>.5 ? mix(v, vec3(1.)-(1.-v)*.72, sc*.55) : v*(1.-sc);
+ vec3 plain = v*max(inside, field);
+ if(field>0.) v = mix(v, flow(uv), field);
+ v *= max(inside, field);
+ vec3 lo = texture(near,uv).rgb, wide = texture(far,uv).rgb;
+ // The light is taken down around the words, over a wide field and not in their shape.
+ float sh = smoothstep(0.,.75,texture(shade,uv).a);
+ // Half of it everywhere behind the people, so that no shadow is seen to belong to the letters.
+ vec3 bg = v*expose*mix(1., mix(1.-dim, 1.+dim*.3, dark), max(.5, sh*(.75+.25*sh)));
  if(coverOn>.001){ // the sleeve itself, standing in that light
-  vec2 q=(uv-cover.xy)/cover.zw; vec2 r=max(abs(q-.5)-.5,0.)*cover.zw*vec2(aspect,1.); float d=length(r-vec2(0.,0.));
+  vec2 q=(uv-cover.xy)/cover.zw; vec2 r=max(abs(q-.5)-.5,0.)*cover.zw*vec2(aspect,1.); float d=length(r);
   vec2 sq=(uv-cover.xy+vec2(0.,cover.w*.05))/cover.zw; float sd=length(max(abs(sq-.5)-.46,0.)*cover.zw*vec2(aspect,1.));
   bg *= 1.-.62*coverOn*exp(-sd*sd*220.);
   bg += accent*.10*coverOn*exp(-d*3.4);
@@ -119,33 +118,43 @@ void main(){
    vec2 e=min(q,1.-q)*cover.zw*vec2(aspect,1.); float rim=smoothstep(.0035,0.,min(e.x,e.y));
    bg=mix(bg, cv*(.97+.13*gl)+.03*gl+rim*.10, coverOn); }
  }
- vec4 b = texture(back, uv);
- float m = depth>0. ? texture(matte, uv).r*depth : 0.;
- float r = depth>0. ? texture(rough, maskCrop.xy+uv*maskCrop.zw+vec2(-.010,.014)).a*depth : 0.;
- vec3 words = b.rgb*(1.-.42*r);                 // the person's shadow falls on the letters
- vec3 c = bg*(1.-b.a)+words;
- vec4 g = texture(glow, uv);
- vec3 person = plain*mix(expose,1.,.55);
- person += g.rgb*.10*(1.-smoothstep(.35,1.,r));  // and the letters' light on the person
+ float m = depth>0. ? texture(matte, uv).r*depth*inside : 0.;
+ float r = depth>0. ? texture(rough, maskCrop.xy+uv*maskCrop.zw+vec2(-.008,.012)).a*depth*inside : 0.;
+ vec4 b = word(back, uv, softness.x), f = word(front, uv, softness.y), g = texture(glow, uv);
+ // What the scene does to anything in it: its light falls unevenly, and its grain and texture show through.
+ float here = luma(wide), fall = clamp((here+.06)/(light+.06), .5, 1.55);
+ float tooth = clamp((luma(v)+.04)/(luma(lo)+.04), .55, 1.5);
+ float n = hash(floor(gl_FragCoord.xy/1.5)+fract(frame*vec2(.713,.371))*511.)-.5;
+ float mat = mix(1., fall, lit)*mix(1., tooth, skin)*(1.+n*.16);
+ vec3 haze = wide*(1.-dim*.5);
+ vec3 bw = mix(b.rgb*mat, haze*b.a, air), fw = f.rgb*mix(1., mat, .7);
+ bw *= 1.-.5*r;                                   // the person's shadow falls on the letters
+ // Light from bright places creeps over the letters' edges.
+ float edge = b.a*(1.-smoothstep(.35,1.,texture(glow,uv).a)); bw += lo*lo*edge*.35;
+ vec3 c = bg*(1.-b.a)+bw;
+ // Letters that shine: on the wall behind them, and less on whoever stands in front.
+ vec3 halo = g.rgb*shine;
+ c += halo*(1.-b.a*.6)*(.35+.65*(1.-c));
+ vec3 person = plain*mix(expose,1.,.75);
+ person += halo*.22*(1.-smoothstep(.55,1.,r)) + g.rgb*.05*(1.-smoothstep(.35,1.,r));
  c = mix(c, person, m);
- vec4 f = texture(front, uv);
- c = c*(1.-f.a)+f.rgb;
+ c = c*(1.-f.a)+fw;
  o = vec4(c,1.); }`;
 
 /** The lens and the film: glow, halation, falloff, grain. */
-export const FINISH = `in vec2 uv; out vec4 o; uniform sampler2D scene; uniform sampler2D bloom; uniform float time; uniform vec2 res; uniform float pulse; uniform float grain; uniform float bars; uniform float fade; uniform sampler2D raw; uniform vec4 crop; uniform float own; // own: how much of the picture is ours; a film is left as it was graded
+export const FINISH = `in vec2 uv; out vec4 o; uniform sampler2D scene; uniform sampler2D bloom; uniform float time; uniform vec2 res; uniform float pulse; uniform float grain; uniform float fade; uniform sampler2D raw; uniform vec4 crop; uniform float own; uniform vec3 punch; uniform vec4 frame; // punch: the picture knocked closer, and aside; frame: the picture without its black bars. own: how much of the picture is ours; a film is left as it was graded
 ${NOISE}
 void main(){
  vec2 d = uv-.5; float r2 = dot(d,d);
+ vec2 at = .5+d/(1.+punch.x)+punch.yz; vec2 in_ = step(frame.xy,uv)*step(uv,frame.xy+frame.zw); at = mix(uv, clamp(at, frame.xy, frame.xy+frame.zw), in_.x*in_.y);
  float ca = (.0009+.0016*pulse)*r2*4.*own;
- vec3 c = vec3(texture(scene,uv+d*ca).r, texture(scene,uv).g, texture(scene,uv-d*ca).b);
- vec3 b = texture(bloom,uv).rgb; vec3 hot = max(b-.42,0.);
- c += hot*vec3(.34,.20,.15)*mix(.25,1.,own);                    // light bleeding through film: warm at the edges
+ vec3 c = vec3(texture(scene,at+d*ca).r, texture(scene,at).g, texture(scene,at-d*ca).b);
+ vec3 b = texture(bloom,at).rgb; vec3 hot = max(b-.42,0.);
+ c += hot*vec3(.34,.20,.15)*mix(.12,1.,own);                    // light bleeding through film: warm at the edges
  c = c/(1.+max(c-1.,0.));                         // highlights roll off, they don't clip
  c *= 1.-r2*.55*own;
  float l = luma(c); float n = hash(floor(gl_FragCoord.xy/1.4)+fract(time*vec2(7.13,3.71))*511.)-.5;
  c += n*grain*mix(.09,.03,smoothstep(0.,.9,l))*mix(.22,1.,own);
- if(bars>0.){ float k=step(bars,uv.y)*step(uv.y,1.-bars); c*=k; }
- if(fade<1.) c = mix(texture(raw, crop.xy+uv*crop.zw).rgb, c, fade);
+ if(fade<1.) { vec2 u = crop.xy+uv*crop.zw; c = mix(texture(raw, u).rgb*step(0.,u.x)*step(u.x,1.)*step(0.,u.y)*step(u.y,1.), c, fade); }
  c += (hash(gl_FragCoord.xy+3.)-.5)/255.;
  o = vec4(c,1.); }`;

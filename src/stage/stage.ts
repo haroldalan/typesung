@@ -1,42 +1,41 @@
+// Draws the lyric video over the film: the picture, the words set into it, and the people in front of them.
 import { GL, type Target } from './gl';
 import { DOWN, FINISH, FULL, MATTE, SCENE, UP, WORD_FS, WORD_VS } from './shaders';
 import { Ears } from './ears';
 import { Eyes, type Face } from './eyes';
 import { Looker } from './matte';
-import { choose, elsewhere, inTheWay, JUST_CUT, mustMove, ON_FACE, readable, type Ask, type Layout, type Spot, type View } from './placing';
+import { cards, LEAD, type Card } from './cards';
+import { drift, enter, leave, leaving, REST, type Part as Place, type Pose } from './choreo';
+import { compose, inkOf, judge, onFace, type Put, type Rect, type Setting, type Shot, type Type, type Want } from './compose';
+import { direct, seeded, units } from './director';
 import { VOICES, type VoiceName } from './fonts';
-import { forgetInk, paragraph, setFont, wordsOf, type Block, type Piece } from './typeset';
-import { column, direct, seeded, setLine, strip, units, type Kind, type Shot } from './director';
-import { CALM, choreograph, held, LEAVE, pose, type Move, type Part } from './choreo';
-import { cast, paced, type Main } from './mainline';
+import { dimmed, mix, reads, type Ink, type Place as Under, type RGB } from './ink';
+import { kitFor, type Enter, type Kit } from './kits';
+import { cast, type Main } from './mainline';
+import { apply, back, chain, STILL, type Cam } from './track';
+import { forgetInk, measure, setFont, wordsOf, written, type Measured } from './typeset';
 import type { Line, Look, Song } from './types';
 
-interface Quad { piece: Piece; ax: number; ay: number; aw: number; ah: number; small: boolean; start: number; end: number; timed: boolean; inAt: number }
-interface Setting { block: Block; quads: Quad[]; note: Block | null; copies: number; copyStep: number; accentRow: number; /** Along the foot of the picture, in front of everyone: for a frame full of people. */ foot: boolean }
+/** A letter on the sheet: where it was drawn, and its ink there. */
+interface Glyph { sx: number; sy: number; sw: number; sh: number; pad: number; em: number }
+interface Word { m: Measured; /** Em of a letter whose capitals are 1 high. */ e: number; type: Type | null; glyphs: Glyph[]; at: number; small: boolean; key: boolean; quiet: boolean; luck: number }
 interface Scene {
-  key: string; kind: Kind; move: Move; line: Line; in: number; out: number;
-  /** The same words set more than one way: wide, and as a column to stand beside somebody. */
-  settings: Setting[];
-  quads: Quad[]; atlas: WebGLTexture; atlasW: number; atlasH: number; pad: number;
-  block: Block; note: Block | null; noteGap: number; copies: number; copyStep: number;
-  wantsBehind: boolean; placed: boolean; x: number; y: number;
-  /** The whole line stands behind the people (1) or in front of them (0), never half of each. */
+  card: Card; kit: Kit; how: Enter;
+  words: Word[]; small: Word[]; sheet: WebGLTexture; sheetW: number; sheetH: number;
+  set: Setting | null; smallPuts: Put[]; box: Rect;
+  ink: Ink; shot: number; /** The camera as it was when the card was set, undone. */ undo: Cam;
+  /** Behind the people (1) or in front of them (0), and which of the two it is going to. */
   depth: number; behind: boolean;
-  /** Where it was put, and the song's colour as it was then: neither drifts while it is read. */
-  spot: Spot | null; hue: [number, number, number];
-  /** Seconds that people have been standing on its letters. */
-  buried: number; noteMix: number; noteDark: boolean;
-  sung: [number, number, number]; unsung: [number, number, number]; dark: boolean; darkMix: number; accentRow: number; scale: number; noteOn: boolean; latin: boolean;
-  serif: boolean; foot: boolean;
-  /** Seconds a face has been under its words; when it began to move away from one. */
-  onFace: number; dipAt: number; moved: boolean; dipped?: boolean;
+  /** Seconds it has stood in the way, or been hidden. */ bad: number; dip: number; moves: number;
+  hitAt: number; hit: boolean;
 }
+interface Slot { tex: WebGLTexture; id: number; mask: WebGLTexture; hasMask: boolean; /** Film time, s. */ time: number; at: number; cam: Cam; step: Cam; shot: number }
 
-const ease = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3.2);
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const RING = 5;
 /** Seconds the shutter is open: film's half turn at 24 frames. */
 const SHUTTER = 1 / 48;
+const MANY = 1200;
 
 export interface StageOptions { host: HTMLElement; video: HTMLVideoElement; song: Song; look: Look; main?: Main; second?: boolean; matteUrl: string | null; facesUrl?: string | null; before?: Node | null; onDead?: (why: string) => void }
 
@@ -46,40 +45,40 @@ export class Stage {
   offset = 0;
   /** Which writing of a line is large, and whether the other stands beneath. */
   main: Main; second: boolean;
-  /** The song's lines, cast that way. */
   private lines: Line[] = [];
-  stats = { fps: 0, frame: 0, matte: 0, faces: 0, face: 0, depth: 0, scenes: '', tier: 0, res: '' };
+  private deck: Card[] = [];
+  private kit!: Kit;
+  stats = { fps: 0, frame: 0, eyes: 0, compose: 0, matte: 0, faces: 0, face: 0, depth: 0, scenes: '', tier: 0, res: '' };
   private g: GL;
   private ears: Ears;
   private eyes = new Eyes();
   private matte: Looker<ImageBitmap> | null = null;
   private faces: Looker<Face[]> | null = null;
   private facesAt = 0;
-  /** Where the last line stood: the next one comes in at the same place. */
-  private home: { x: number; mid: number } | null = null;
   private W = 0; private H = 0;
-  private ring: { tex: WebGLTexture; id: number; mask: WebGLTexture; hasMask: boolean }[] = [];
+  private ring: Slot[] = [];
   private at = 0; private shown = -1; private frameId = 0; private shownFrame = 0;
   private vw = 0; private vh = 0;
   private t!: { back: Target; front: Target; scene: Target; matte: [Target, Target]; chain: Target[]; words: Target[]; wordsUp: Target[]; bloom: Target[]; bloomUp: Target[]; up: Target[] };
   private flip = 0;
   private scenes = new Map<string, Scene>();
-  private plan: Shot[] = [];
-  private moves: Move[] = [];
   /** The listener has asked their computer for less movement. */
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private raf = 0; private vfc = 0; private dead = false;
   private last = 0; private lastGrid = 0;
   private born = performance.now();
-  private bars = 0;
   /** Every song's still scene starts somewhere else in the same sky. */
   private weather = 0;
-  private zoomed = 1; private expose = 1; private scrim = 0;
+  private expose = 1; private dim = 0; private dark = 0; private lightHere = 0.3; private kick = 0; private kickWay = 1;
+  private stuff = { lit: 0.5, skin: 0.4, air: 0.1, shine: 0.1 };
   private field = 0; private slowFrames = 0; private tier = 0;
   private ro: ResizeObserver;
-  private clock = { media: 0, at: 0 };
   private leaving = 0;
   private cutFrame = 0; private seenCut = 0;
+  /** Where the camera has gone since the film last cut, and how many shots there have been. */
+  private cam: Cam = STILL; private shot = 0;
+  private lastSet: { x: number; y: number; shot: number } | null = null; private lastInk: Ink | null = null;
+  private numbers = new Float32Array(MANY * 24); private count = 0;
 
   constructor(private o: StageOptions) {
     this.main = o.main ?? 'original'; this.second = o.second ?? true;
@@ -107,14 +106,22 @@ export class Stage {
 
   get song() { return this.o.song; }
   get look() { return this.o.look; }
+  private get film() { return this.o.song.picture === 'film'; }
   private direct() {
     this.lines = this.o.song.lines.map((l) => cast(l, this.main, this.second));
     const song = { ...this.o.song, lines: this.lines };
-    this.plan = direct(song, this.o.look); this.moves = choreograph(song, this.plan, this.o.look, this.calm);
+    this.kit = kitFor(this.o.song, this.o.look);
+    this.deck = cards(song.id, this.lines, direct(song, this.o.look), this.o.look);
+    const first = this.deck[0]?.in ?? 1e9;
+    if (first > 3.6) {
+      // The song's name, before anybody sings.
+      const start = 0.9, words = wordsOf(song.title), key = words.reduce((b, w, i) => (units(w) > units(words[b]) ? i : b), 0);
+      this.deck.unshift({ id: 'title', line: -1, loud: true, repeats: 1, timed: false, rest: true, in: start, out: Math.min(first - 0.7, 5.2), under: [{ text: song.artist, at: start + 0.5 }], words: words.map((text, i) => ({ text, start: start + LEAD + i * 0.11, end: start + LEAD + (i + 1) * 0.11, light: false, key: i === key && words.length > 1 })) });
+    }
   }
-  setLook(look: Look) { this.o.look = look; this.direct(); this.dropScenes(); }
+  setLook(look: Look) { this.o.look = look; this.lastInk = null; this.direct(); this.dropScenes(); }
   setSong(song: Song) { this.o.song = song; this.direct(); this.dropScenes(); }
-  setPicture(p: Song['picture']) { this.o.song.picture = p; this.direct(); for (const [k, s] of this.scenes) if (!s.placed) { this.g.gl.deleteTexture(s.atlas); this.scenes.delete(k); } }
+  setPicture(p: Song['picture']) { this.o.song.picture = p; this.dropScenes(); }
   setMain(main: Main, second: boolean) { if (main === this.main && second === this.second) return; this.main = main; this.second = second; this.direct(); this.dropScenes(); }
 
   /** Fades back to YouTube's own picture, then goes. */
@@ -137,7 +144,7 @@ export class Stage {
     this.g.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 
-  private dropScenes() { this.home = null; for (const s of this.scenes.values()) this.g.gl.deleteTexture(s.atlas); this.scenes.clear(); }
+  private dropScenes() { this.lastSet = null; for (const s of this.scenes.values()) this.g.gl.deleteTexture(s.sheet); this.scenes.clear(); }
 
   private resize() {
     if (this.dead) return;
@@ -157,56 +164,57 @@ export class Stage {
     this.dropScenes();
   }
 
-  /** The part of the video shown: it fills the stage, cut evenly; a tall or square video isn't cut to pieces. */
+  /** The part of the picture the stage shows, 0..1 of it: all of it, with black where the shapes differ, as YouTube has it. */
   private crop(): [number, number, number, number] {
     const va = this.vw / this.vh || 16 / 9, sa = this.W / this.H;
-    let w = 1, h = 1;
-    // Black bars that are part of the video are left out of the picture.
-    const bar = this.bars, va2 = va / (1 - 2 * bar);
-    if (bar > 0.004) { if (va2 > sa) { h = 1 - 2 * bar; w = sa / va2; } else { w = 1; h = va / sa; } }
-    else if (va > sa) w = sa / va; else h = va / sa;
-    const z = this.zoomed; w /= z; h /= z;
+    // A hair's difference is a rounding of the player's, not a shape.
+    if (Math.abs(va / sa - 1) < 0.012) return [0, 0, 1, 1];
+    const w = va > sa ? 1 : sa / va, h = va > sa ? va / sa : 1;
     return [(1 - w) / 2, (1 - h) / 2, w, h];
+  }
+  /** Where the picture is on the stage, px; `bare`: without its own black bars. */
+  private frame(bare = true): Rect {
+    if (!this.film) return { x: 0, y: 0, w: this.W, h: this.H };
+    const c = this.crop(), x = (-c[0] / c[2]) * this.W, y = (-c[1] / c[3]) * this.H, w = this.W / c[2], h = this.H / c[3], b = bare ? this.eyes.bars : 0, s = bare ? this.eyes.sides : 0;
+    return { x: x + w * s, y: y + h * b, w: w * (1 - 2 * s), h: h * (1 - 2 * b) };
   }
 
   // ---- the picture ----------------------------------------------------------------------
   private onVideoFrame = () => {
     if (this.dead) return;
-    this.vfc = this.o.video.requestVideoFrameCallback((_now, meta) => { this.clock = { media: meta.mediaTime, at: performance.now() }; this.grab(); this.onVideoFrame(); });
+    this.vfc = this.o.video.requestVideoFrameCallback((_now, meta) => { this.grab(meta.mediaTime); this.onVideoFrame(); });
   };
 
-  private grab() {
+  private grab(time: number) {
     const v = this.o.video, gl = this.g.gl;
     if (!v.videoWidth || document.hidden) return;
     if (v.videoWidth !== this.vw || v.videoHeight !== this.vh) {
       this.vw = v.videoWidth; this.vh = v.videoHeight;
       this.ring.forEach((r) => { gl.deleteTexture(r.tex); gl.deleteTexture(r.mask); });
-      this.ring = Array.from({ length: RING }, () => ({ tex: this.g.texture(gl.LINEAR), id: 0, mask: this.g.texture(gl.LINEAR), hasMask: false }));
+      this.ring = Array.from({ length: RING }, () => ({ tex: this.g.texture(gl.LINEAR), id: 0, mask: this.g.texture(gl.LINEAR), hasMask: false, time: 0, at: 0, cam: STILL, step: STILL, shot: 0 }));
       this.shown = -1; this.at = 0;
     }
     const slot = this.ring[this.at];
     const index = this.at;
     this.at = (this.at + 1) % RING;
-    slot.id = ++this.frameId; slot.hasMask = false;
+    slot.id = ++this.frameId; slot.hasMask = false; slot.time = time; slot.at = performance.now();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, slot.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, v); } catch { this.die('video not readable'); return; }
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    const now = performance.now() / 1000;
-    let cut = false;
-    if (now - this.lastGrid > 0.03) {
-      const dt = Math.min(0.5, now - this.lastGrid);
-      cut = this.eyes.frame(v, now, dt);
-      if (cut) { this.cutFrame = slot.id; this.eyes.forget(); }
-      this.eyes.remember(dt);
-      this.lastGrid = now;
-    }
+    const now = performance.now() / 1000, dt = Math.min(0.5, now - this.lastGrid);
+    const cut = this.eyes.frame(v, now, dt);
+    this.stats.eyes += (performance.now() - now * 1000 - this.stats.eyes) * 0.05;
+    if (cut) { this.cutFrame = slot.id; this.eyes.forget(); this.cam = STILL; this.shot++; } else this.cam = chain(this.cam, this.eyes.camera);
+    this.eyes.remember(dt);
+    this.lastGrid = now;
+    slot.cam = this.cam; slot.step = this.eyes.camera; slot.shot = this.shot;
     const id = slot.id;
-    const wants = this.matte?.ready && this.o.song.picture === 'film' && this.tier < 2;
+    const wants = this.matte?.ready && this.film && this.tier < 2;
     if (!wants) { this.shown = index; this.shownFrame = id; return; }
     // Faces are looked for eight times a second, and at once in a new shot: that frame waits for them,
-    // so that a line is never first seen lying on one.
+    // so that a card is never first seen lying on one.
     let faces: Promise<unknown> | null = null;
     if (this.faces?.ready && !this.faces.inFlight && (cut || now - this.facesAt > 0.12)) {
       this.facesAt = now;
@@ -216,7 +224,7 @@ export class Stage {
     }
     // A slow machine shows the newest frame with the last outline it has.
     if (this.matte!.inFlight >= 3 || this.matte!.took > 70) { this.shown = index; this.shownFrame = id; if (this.matte!.inFlight >= 3) return; }
-    void createImageBitmap(v, { resizeWidth: 256, resizeHeight: 144, resizeQuality: 'low' }).then((b) => this.matte?.find(b)).then(async (m) => {
+    void createImageBitmap(v, { resizeWidth: 256, resizeHeight: 144, resizeQuality: 'medium' }).then((b) => this.matte?.find(b)).then(async (m) => {
       if (faces) await faces;
       if (this.dead) { m?.close(); return; }
       if (m && slot.id === id) {
@@ -232,266 +240,198 @@ export class Stage {
     }).catch(() => { if (slot.id === id && id > this.shownFrame) { this.shown = index; this.shownFrame = id; } });
   }
 
-  /** The song's time now, running smoothly between the video's frames. */
-  private now(): number {
-    const v = this.o.video;
-    if (v.paused || v.seeking) return v.currentTime - this.offset;
-    const run = this.clock.media + ((performance.now() - this.clock.at) / 1000) * v.playbackRate;
-    return (Math.abs(run - v.currentTime) < 0.12 ? run : v.currentTime) - this.offset;
+  /** The song's time: that of the frame on the stage, so that the words move with the film and not over it. */
+  private now(slot: Slot): number {
+    const v = this.o.video, on = slot.time + (v.paused ? 0 : ((performance.now() - slot.at) / 1000) * v.playbackRate);
+    if (this.film && (v.paused || performance.now() - slot.at < 140) && Math.abs(on - v.currentTime) < 0.25) return slot.time - this.offset;
+    // A still picture has hardly any frames of its own: a film's are counted for it.
+    const t = Math.abs(on - v.currentTime) < 0.25 && performance.now() - slot.at < 2000 ? on : v.currentTime;
+    return Math.floor(t * 24) / 24 - this.offset;
   }
 
   // ---- the words ------------------------------------------------------------------------
-  private window(i: number): { in: number; out: number } {
-    const L = this.lines, l = L[i], next = L[i + 1];
-    const lead = l.words ? 0.3 : 0.1;
-    const hold = l.end + (l.words ? 0.7 : 0.5);
-    // Gone before the next one comes: it comes to the same place.
-    const out = next ? Math.min(Math.max(hold, l.start + 1), next.start - (next.words ? 0.42 : 0.2)) : hold + 0.8;
-    return { in: l.start - lead, out: Math.max(out, l.start + 0.35) };
-  }
-
-  private want(t: number): { key: string; i: number; in: number; out: number }[] {
-    const L = this.lines;
-    const out: { key: string; i: number; in: number; out: number }[] = [];
-    const first = L[0]?.start ?? 1e9;
-    if (first > 4.2) out.push({ key: 'title', i: -1, in: 0.9, out: Math.min(first - 0.7, 5.6) });
-    // Binary search isn't worth it: songs have under two hundred lines.
-    for (let i = 0; i < L.length; i++) { if (L[i].start > t + 4) break; const w = this.window(i); if (w.out + 0.5 > t) out.push({ key: `${i}`, i, ...w }); }
-    return out.filter((w) => t > w.in - 2.5 && t < w.out + 0.5);
-  }
-
-  private build(key: string, i: number, tin: number, tout: number): Scene {
-    const { W, H } = this, song = this.o.song, look = this.o.look;
-    const title = i < 0;
-    const line: Line = title ? { start: tin, end: tout, text: song.title, words: null, repeats: 1 } : this.lines[i];
-    const shot: Shot = title ? { kind: 'title', behind: true } : this.plan[i];
-    const move: Move = !title ? this.moves[i] : this.calm ? CALM : { enter: look === 'cinema' ? 'focus' : 'rise', hold: 'push', exit: look === 'cinema' ? 'recede' : 'through', drive: 0.2 };
-    const rnd = seeded(song.id + key + look);
-    const beside = title && song.picture === 'still';
-    // Beneath: the artist on the title card, the other writing of a line in another script.
-    const under = title ? song.artist : line.under ?? '';
-    const latin = title ? !/[^\u0000-\u024f\u2000-\u206f\s]/.test(line.text) : !under;
-    const left = shot.kind === 'lockup' || beside || shot.kind === 'verse';
-    const sets = [setLine(line.text, shot, look, beside ? W * 0.5 : W, beside ? H * 0.8 : H, rnd, song.picture !== 'film')];
-    if (song.picture === 'film' && (shot.kind === 'lockup' || shot.kind === 'hero' || shot.kind === 'verse')) { const c = column(line.text, shot.kind, look, W, H); if (c) sets.push(c); }
-    const foot = song.picture === 'film' && (shot.kind === 'lockup' || shot.kind === 'hero' || shot.kind === 'echo') ? strip(line.text, look, W, H) : null;
-    if (foot) sets.push(foot);
-    // Colour is kept for the lines the song returns to, and for the row that says it.
-    const accent = shot.kind === 'lockup' && look !== 'cinema' && line.repeats >= 2;
-    const pad = Math.round(H * 0.03);
-    const SW = Math.min(4096, Math.max(W + pad * 2, 1024));
-    // Letters into one sheet.
-    let sx = 0, sy = 0, sh = 0;
-    const laid = sets.map((set) => {
-      const note = under ? paragraph(wordsOf(under), 'small', H * (title ? 0.042 : shot.kind === 'verse' ? 0.036 : set === foot ? 0.04 : 0.046), Math.min(W * 0.82, Math.max(set.block.w, W * (set === sets[0] || set === foot ? 0.62 : 0.38))), (left || set !== sets[0]) && set !== foot ? 'left' : 'center', 1.35, set === sets[0] ? 2 : 3) : null;
-      const items: { p: Piece; small: boolean }[] = [...set.block.pieces.map((p) => ({ p, small: false })), ...(note?.pieces.map((p) => ({ p, small: true })) ?? [])];
-      const spots = items.map(({ p, small }) => {
-        const pd = small ? Math.round(pad * 0.7) : pad;
-        const w = Math.ceil(p.w + pd * 2), h = Math.ceil(p.h + pd * 2);
-        if (sx + w > SW) { sx = 0; sy += sh; sh = 0; }
-        const at = { x: sx, y: sy, w, h, pd }; sx += w; sh = Math.max(sh, h); return at;
-      });
-      return { set, note, items, spots };
+  private build(card: Card): Scene {
+    const { H } = this, kit = this.kit, rnd = seeded(this.o.song.id + card.id), gl = this.g.gl;
+    const cap = (text: string, voice: VoiceName) => (/[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}]/u.test(text) ? measure('H', voice).up * (VOICES[voice].letters === 'lower' ? 0.86 : 1) : measure(text, voice).up);
+    const make = (text: string, voice: VoiceName, tall: number, at: number, o: Partial<Word>): Word => {
+      const m = measure(written(text, voice), voice), e = 1 / Math.max(0.2, cap(m.text, voice));
+      return { m, e, type: null, glyphs: m.letters.map(() => ({ sx: 0, sy: 0, sw: 0, sh: 0, pad: 0, em: tall * e })), at, small: false, key: false, quiet: false, luck: rnd(), ...o };
+    };
+    const one = card.words.length === 1, most = (card.loud ? kit.tall : kit.mid) * H;
+    const words = card.words.map((w) => {
+      const lightly = w.light && !one, key = w.key && !one, voice = lightly ? kit.light : w.key ? kit.key : kit.voice, rel = lightly ? kit.lightSize : key ? kit.keySize : 1;
+      const x = make(w.text, voice, Math.min(most * rel * 0.8, H * 0.42), w.start - LEAD, { key: w.key, quiet: lightly });
+      const k = x.e, m = x.m;
+      x.type = { left: m.left * k, right: m.right * k, up: m.up * k, down: m.down * k, n: Math.max(1, [...m.text].length), light: w.light, key, rel, space: VOICES[voice].space * k };
+      return x;
     });
-    const SH = Math.max(1, sy + sh);
-    const sheet = new OffscreenCanvas(SW, SH);
-    const c = sheet.getContext('2d')!;
-    c.fillStyle = '#000'; c.fillRect(0, 0, SW, SH); c.fillStyle = '#fff';
-    for (const { items, spots } of laid) items.forEach(({ p }, k) => { const at = spots[k]; setFont(c, VOICES[p.voice], p.size, p.stretch); c.save(); c.beginPath(); c.rect(at.x, at.y, at.w, at.h); c.clip(); c.fillText(p.text, at.x + at.pd + p.penX, at.y + at.pd + p.penY); c.restore(); });
-    const gl = this.g.gl;
-    const atlas = this.g.texture(gl.LINEAR_MIPMAP_LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, sheet);
+    const small = card.under.map((u) => make(u.text, 'small', H * 0.027, u.at - LEAD, { small: true, quiet: true }));
+    // Every letter once, on one sheet.
+    let sheetW = 0, sheetH = 0;
+    for (let shrink = 1; ; shrink *= 0.75) {
+      const SW = Math.min(4096, Math.max(1024, this.W)); let x = 0, y = 0, row = 0;
+      for (const w of [...words, ...small]) w.m.letters.forEach((l, i) => {
+        const g = w.glyphs[i]; g.em *= shrink === 1 ? 1 : 0.75; g.pad = 9;
+        g.sw = Math.ceil((l.right - l.left) * g.em + g.pad * 2); g.sh = Math.ceil((l.up + l.down) * g.em + g.pad * 2);
+        if (x + g.sw > SW) { x = 0; y += row; row = 0; }
+        g.sx = x; g.sy = y; x += g.sw; row = Math.max(row, g.sh);
+      });
+      sheetW = SW; sheetH = Math.max(1, y + row);
+      if (sheetH <= 3072 || shrink < 0.2) break;
+    }
+    const paper = new OffscreenCanvas(sheetW, sheetH), c = paper.getContext('2d')!;
+    c.fillStyle = '#000'; c.fillRect(0, 0, sheetW, sheetH); c.fillStyle = '#fff';
+    for (const w of [...words, ...small]) w.m.letters.forEach((l, i) => { const g = w.glyphs[i]; setFont(c, VOICES[w.m.voice], g.em); c.save(); c.beginPath(); c.rect(g.sx, g.sy, g.sw, g.sh); c.clip(); c.fillText(l.text, g.sx + g.pad - l.left * g.em, g.sy + g.pad + l.up * g.em); c.restore(); });
+    const sheet = this.g.texture(gl.LINEAR_MIPMAP_LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, paper);
     gl.generateMipmap(gl.TEXTURE_2D);
-
-    // When each word is sung.
-    const settings: Setting[] = laid.map(({ set, note, items, spots }) => {
-      const n = set.words.length;
-      const times = this.times(line, set.words);
-      const noteTimes = note && !title ? paced(line.underWords, wordsOf(under)) : null;
-      // Without times of their own the words follow one another at about the pace of singing.
-      const step = shot.kind === 'title' ? 0.075 : Math.min(0.15, (0.4 * (line.end - line.start)) / Math.max(1, n));
-      const quads: Quad[] = items.map(({ p, small }, k) => {
-        const at = spots[k];
-        const tm = small ? noteTimes?.[p.index] ?? null : times?.[p.index] ?? null;
-        // Rows slide and swing as one; a line that gathers comes all at once.
-        const first = move.enter === 'slide' || move.enter === 'tip' ? Math.min(...set.block.pieces.filter((q) => q.row === p.row).map((q) => q.index)) : p.index;
-        const order = small ? n * step * 0.6 + 0.12 : shot.kind === 'single' || move.enter === 'gather' ? 0 : first * step;
-        const apart = shot.kind === 'verse' || move.enter === 'gather' ? p.row * 0.05 + k * 0.014 : p.row * 0.08 + (first === p.index ? p.index * 0.03 : 0);
-        return { piece: p, ax: at.x, ay: at.y, aw: at.w, ah: at.h, small, start: tm?.start ?? tin + order, end: tm?.end ?? tin + order + 0.2, timed: !!tm, inAt: small && tm ? tin + 0.1 : tm ? tin + Math.min(0.26, apart) : tin + order };
-      });
-      if (shot.kind === 'single') quads.forEach((q) => { if (!q.small && !times) { const d = (line.end - line.start) / n; q.start = line.start + q.piece.index * d; q.end = q.start + d; q.inAt = q.start - 0.03; } else if (!q.small) q.inAt = q.start - 0.05; });
-      return { block: set.block, quads, note, copies: set.copies, copyStep: set.copyStep, accentRow: accent && set.block.rows > 1 ? set.block.pieces.reduce((a, p) => (p.size > a.size ? p : a)).row : -1, foot: set === foot };
-    });
-    return { key, kind: shot.kind, move, line, in: tin, out: tout, settings, ...settings[0], atlas, atlasW: SW, atlasH: SH, pad, noteGap: H * (title ? 0.045 : 0.038), wantsBehind: shot.behind, placed: false, x: 0, y: 0, depth: 0, behind: false, spot: null, hue: [1, 1, 1], buried: 0, noteMix: 0, noteDark: false, sung: [1, 1, 1], unsung: [1, 1, 1], dark: false, darkMix: 0, serif: settings[0].block.pieces[0]?.voice !== 'loud', scale: 1, noteOn: title || !latin, latin, onFace: 0, dipAt: 0, moved: false };
-  }
-
-  /** The line's timed words laid on the words as set (a source may time syllables, or break words elsewhere). */
-  private times(line: Line, words: string[]): { start: number; end: number }[] | null {
-    if (!line.words?.length) return null;
-    const flat = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, '');
-    const marks: { s: number; e: number }[] = [];
-    for (const w of line.words) { const cs = [...flat(w.text)]; cs.forEach((_, k) => marks.push({ s: w.start + ((w.end - w.start) * k) / cs.length, e: w.start + ((w.end - w.start) * (k + 1)) / cs.length })); }
-    const total = words.reduce((a, w) => a + [...flat(w)].length, 0);
-    if (!marks.length || Math.abs(total - marks.length) > Math.max(2, total * 0.15)) return null;
-    let k = 0;
-    return words.map((w) => { const len = [...flat(w)].length; const a = marks[Math.min(k, marks.length - 1)]; const b = marks[Math.min(Math.max(k, k + len - 1), marks.length - 1)]; k += len; return { start: a.s, end: Math.max(b.e, a.s + 0.08) }; });
+    const bone: Ink = { main: [1, 1, 1], quiet: [1, 1, 1], dark: false, paint: 'bone' };
+    const key = card.words.find((w) => w.key) ?? card.words[0];
+    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hitAt: key.start - LEAD, hit: false };
   }
 
   /** Stage box to picture box, both 0..1, y down. */
-  private inPicture(x: number, y: number, w: number, h: number): [number, number, number, number] {
+  private inPicture = (x: number, y: number, w: number, h: number): [number, number, number, number] => {
     const c = this.crop();
     return [c[0] + (x / this.W) * c[2], c[1] + (y / this.H) * c[3], (w / this.W) * c[2], (h / this.H) * c[3]];
-  }
+  };
+  private look_(): Shot { const e = this.eyes; return { person: e.person, faces: e.found, usual: e.usual, busy: (...b) => e.busy(...b), toPicture: this.inPicture }; }
 
-  private view(): View { const e = this.eyes; return { person: e.person, faces: e.found, face: e.face, usual: e.usual, busy: (...b) => e.busy(...b), toPicture: (...b) => this.inPicture(...b) }; }
-
-  /** The question put to placing.ts: how this line may be set, and where each look would have it. */
-  private ask(s: Scene): Ask {
-    const { W, H, eyes } = this, film = this.o.song.picture === 'film', cinema = this.o.look === 'cinema';
-    const c = this.crop(), black = film && eyes.sides ? Math.max(0, ((eyes.sides - c[0]) / c[2]) * W) : 0;
-    const mx = Math.max(W * 0.05, (W - H * 2.2) / 2, black && black + W * 0.025), verse = s.kind === 'verse';
-    const layouts = s.settings.map((set): Layout => ({
-      words: set.quads.filter((q) => !q.small).map(({ piece: p }) => ({ x: p.x, y: p.y + set.copies * set.copyStep, w: p.w, h: p.h, letters: Math.max(1, [...p.text].length) })),
-      w: set.block.w, h: set.block.h + set.copies * 2 * set.copyStep, foot: set.foot,
-      note: set.note && !s.latin ? { w: set.note.w, h: set.note.h, gap: s.noteGap } : null,
-      scales: film && !verse && !set.foot && s.kind !== 'echo' && s.kind !== 'title' ? [1, 0.82] : [1],
-    }));
-    const xs = (w: number, l: Layout): number[] => {
-      const left = mx, mid = (W - w) / 2, right = W - mx - w;
-      if (s.kind === 'title' && this.o.song.picture === 'still') return [W * 0.535];
-      if (l.foot || s.kind === 'echo' || !film) return verse && !cinema ? [left] : [mid];
-      return verse && !cinema ? [left, right] : [left, right, mid];
-    };
-    const mids = (l: Layout): number[] => !film ? [0.48] : l.foot ? [0.84, 0.76, 0.16] : verse ? (cinema ? [0.56, 0.46, 0.66, 0.78, 0.3] : [0.76, 0.64, 0.5, 0.24]) : [0.5, 0.42, 0.6, 0.34, 0.7, 0.26];
+  private wants(s: Scene): Want {
+    const { H, eyes } = this, { card, kit } = s, frame = this.frame(), scale = Math.min(1, (frame.w / frame.h) / 1.5), title = card.line < 0;
     return {
-      W, H, layouts, xs, mids, top: H * 0.08, foot: H * 0.11, calm: 1, edge: Math.max(W * 0.04, black && black + W * 0.02), loyal: verse ? 1 : 0.3, hug: !film || s.kind === 'title' || s.kind === 'echo' ? 0 : !verse ? 0.3 : cinema ? 0.08 : 0, order: verse && !cinema ? 0.12 : 0.03, before: this.home,
-      mayStandBehind: film && s.wantsBehind && !!this.matte?.ready && eyes.people < 0.85 && (eyes.sure > 0.25 || eyes.people < 0.01),
+      W: this.W, H, frame, words: s.words.map((w) => w.type!), tall: (card.loud ? kit.tall : kit.mid) * H * (0.4 + 0.6 * scale), least: H * (card.loud ? 0.07 : 0.055) * scale,
+      lead: kit.lead, hang: kit.hang, step: kit.step, loud: card.loud, known: card.repeats >= 4 && card.loud,
+      mayHide: this.film && !!this.matte?.ready && this.tier < 2 && (eyes.sure > 0.25 || eyes.people < 0.01),
+      beneath: s.small.length ? H * (0.075 + 0.045 * Math.min(1, Math.floor(card.under.reduce((n, u) => n + u.text.length, 0) / 38))) : 0,
+      before: this.lastSet && this.lastSet.shot === this.shot ? this.lastSet : null, whim: seeded(this.o.song.id + card.line)(),
+      alone: !this.film, beside: title && this.o.song.picture === 'still',
     };
   }
-  private words(s: Scene) { return s.quads.filter((q) => !q.small).map(({ piece: p }) => ({ x: p.x, y: p.y + s.copies * s.copyStep, w: p.w, h: p.h, letters: Math.max(1, [...p.text].length) })); }
 
-  /** Finds the line its place, at the moment it comes in. It is asked once. */
-  private place(s: Scene) {
-    const spot = choose(this.view(), this.ask(s));
-    this.stand(s, spot);
-    s.hue = [...this.eyes.hue];
-    s.placed = true;
+  /** Sets a card into the shot that is on now. */
+  private place(s: Scene, slot: Slot, again = false) {
+    const t0 = performance.now(), want = this.wants(s), set = compose(this.look_(), want);
+    s.set = set; s.behind = set.behind; s.depth = set.behind ? 1 : 0; s.shot = slot.shot; s.undo = back(slot.cam); s.bad = 0; if (again) s.moves++;
+    const boxes = set.puts.map((p, i) => inkOf(want.words[i], p)), x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+    s.box = { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+    this.lastSet = { x: x + s.box.w / 2, y: y + s.box.h / 2, shot: slot.shot };
+    this.placeSmall(s, want);
+    this.paint(s);
+    this.stats.compose += (performance.now() - t0 - this.stats.compose) * 0.3;
   }
-  private stand(s: Scene, spot: Spot) {
-    Object.assign(s, s.settings[spot.layout]);
-    s.spot = spot; s.x = spot.x; s.y = spot.y; s.scale = spot.scale;
-    s.behind = spot.behind; s.depth = spot.behind ? 1 : 0; s.buried = 0;
-    if (s.kind !== 'title') this.home = { x: s.x + (s.block.w * s.scale) / 2, mid: s.y + ((s.block.h + s.copies * 2 * s.copyStep) * s.scale) / 2 };
+  /** The other writing, beneath the words it belongs to. */
+  private placeSmall(s: Scene, want: Want) {
+    const { H } = this, k = H * 0.0255, f = want.frame, parts = s.set!.parts;
+    s.smallPuts = [];
+    let from = 0;
+    parts.forEach((part, pi) => {
+      const until = pi < parts.length - 1 ? s.words[part.to].at - 0.02 : Infinity;
+      let to = from; while (to < s.small.length && (s.small[to].at < until)) to++;
+      const mine = s.small.slice(from, to), wide = Math.max(part.w, f.w * (parts.length > 1 ? 0.2 : 0.34)), rows: { i: number; x: number }[][] = [[]], widths: number[] = [0];
+      let x = 0;
+      mine.forEach((w, i) => {
+        const e = w.e * k, a = (w.m.right - w.m.left) * e, gap = VOICES.small.space * e;
+        if (x && x + gap + a > wide) { rows.push([]); widths.push(0); x = 0; }
+        if (x) x += gap; rows[rows.length - 1].push({ i: from + i, x: x - w.m.left * e }); x += a; widths[widths.length - 1] = x;
+      });
+      const top = part.y + part.h + H * 0.03 + k;
+      rows.forEach((r, ri) => {
+        const free = part.w - widths[ri], within = (x: number) => clamp(x, f.x + f.w * 0.03, f.x + f.w * 0.97 - widths[ri]), y = top + ri * k * 1.75;
+        // It stands in front of everybody, so it stands where nobody is.
+        const own = part.align === 'left' ? 0 : part.align === 'right' ? 1 : 0.5, x0 = [own, 0, 1, 0.5].map((a, i) => { const x = within(part.x + free * a), b = { x, y: y - k, w: widths[ri], h: k * 1.3 }; return { x, bad: this.film ? this.eyes.over(this.eyes.person, ...this.inPicture(b.x, b.y, b.w, b.h)) + onFace(this.look_(), [b], 0.1) * 6 + i * 0.12 : i }; }).reduce((a, b) => (b.bad < a.bad ? b : a)).x; for (const w of r) s.smallPuts[w.i] = { x: x0 + w.x, y, k };
+      });
+      from = to;
+    });
   }
+  private paint(s: Scene) {
+    if (!this.film) { s.ink = mix({ light: 0.22, colour: [0.2, 0.2, 0.2], busy: 0, palette: [] }, 'bone', false, null); this.lastInk = s.ink; return; }
+    s.ink = this.lastInk = mix(this.under(s), s.kit.paint, s.kit.duo, this.lastInk);
+  }
+  /** What a card stands on. */
+  private under(s: Scene): Under { const at = this.inPicture(s.box.x, s.box.y, s.box.w, s.box.h), e = this.eyes; return { light: e.over(e.light, ...at), colour: e.colour(...at), busy: e.busy(...at), palette: e.palette() }; }
 
-  /** The line is up: what may still happen to it. It steps in front of people who would hide it, for good; it leaves a face, once. */
-  private keep(s: Scene, t: number, dt: number, cut: boolean, masked: boolean) {
-    const view = this.view(), words = this.words(s), left = s.out - t;
-    if (s.behind) {
-      s.buried = readable(view, words, s.x, s.y, s.scale) ? 0 : s.buried + dt;
-      if (!masked || s.buried > 0.1 || (cut && s.buried)) { s.behind = false; if (cut) s.depth = 0; }
-    }
-    s.depth += clamp((s.behind ? 1 : 0) - s.depth, -dt / 0.2, dt / 0.2);
-    const on = inTheWay(view, words, s.x, s.y, s.scale, s.behind);
-    this.stats.face = on;
-    s.onFace = on > ON_FACE ? s.onFace + dt : 0;
-    if (!s.dipAt && s.spot && mustMove({ onFace: on, moved: s.moved, left, cut: cut || this.last - this.eyes.cutAt < JUST_CUT || t - s.in < JUST_CUT, since: s.onFace })) {
-      const to = elsewhere(view, this.ask(s), s.spot);
-      if (to && cut) { this.stand(s, to); s.moved = true; }
-      else if (to) { s.dipAt = this.last; s.moved = true; }
-      else if (!cut) s.onFace = 0;
-    }
-    // Within a shot it goes out, and comes in at its other place.
-    if (s.dipAt && !s.dipped && this.last - s.dipAt > 0.12) { const to = elsewhere(view, this.ask(s), s.spot!); if (to) this.stand(s, to); s.dipped = true; }
-    if (s.dipAt && this.last - s.dipAt > 0.34) s.dipAt = 0;
-  }
-
-  /** Light letters, unless they stand on a bright picture: then ink. */
-  private tone(s: Scene, first: boolean, cut: boolean) {
-    const film = this.o.song.picture === 'film', K = s.scale;
-    const lum = film ? this.eyes.over(this.eyes.light, ...this.inPicture(s.x, s.y, s.block.w * K, s.block.h * K)) : 0.2;
-    // `first`: as it comes in. After that it only changes where it could no longer be read.
-    if (first) { s.dark = lum > 0.7 && this.eyes.over(this.eyes.bright, ...this.inPicture(s.x, s.y, s.block.w * K, s.block.h * K)) > 0.55; s.darkMix = s.dark ? 1 : 0; } else if (s.dark ? lum < 0.36 : lum > 0.9) { s.dark = !s.dark; if (cut) s.darkMix = s.dark ? 1 : 0; }
-    if (s.note) {
-      const nl = film ? this.eyes.over(this.eyes.light, ...this.inPicture(s.x + this.noteX(s), s.y + (s.block.h + s.copies * 2 * s.copyStep) * K + s.noteGap, s.note.w, s.note.h)) : 0.2;
-      if (first) { s.noteDark = s.dark || nl > 0.75; s.noteMix = s.noteDark ? 1 : 0; } else if (s.noteDark ? nl < 0.36 : nl > 0.9) { s.noteDark = !s.noteDark; if (cut) s.noteMix = s.noteDark ? 1 : 0; }
-    }
-    const [r, g, b] = s.hue;
-    const k = s.darkMix, m = (l: number, d: number) => l * (1 - k) + d * k;
-    s.sung = [m(0.93 + 0.07 * r, r * 0.09), m(0.917 + 0.07 * g, g * 0.07), m(0.888 + 0.07 * b, b * 0.09)];
-    s.unsung = [m(0.72 + 0.2 * r, r * 0.25), m(0.72 + 0.2 * g, g * 0.25), m(0.72 + 0.2 * b, b * 0.25)];
-  }
-
-  private drawScene(s: Scene, t: number, layer: 'back' | 'front') {
-    const g = this.g, { W, H } = this, soft = this.o.look === 'cinema';
-    const life = clamp((t - s.in) / Math.max(0.1, s.out - s.in));
-    const big = s.kind === 'hero' || s.kind === 'title' || s.kind === 'single' || s.kind === 'echo';
-    const beat = 1 + this.ears.pulse * (big && !this.calm ? 0.006 : 0);
-    const S = s.scale;
-    const since = this.last - s.dipAt, dip = !s.dipAt ? 1 : since < 0.12 ? 1 - since / 0.12 : clamp((since - 0.12) / 0.2);
-    const cx = s.x + (s.block.w * S) / 2, cy = s.y + (s.copies * s.copyStep + s.block.h / 2) * S;
-    // From its own side: a line never crosses the picture, or whoever is in it, to get to its place.
-    const side = cx < W * 0.42 ? -1 : cx > W * 0.58 ? 1 : 0, n = Math.max(1, ...s.quads.map((q) => (q.small ? 0 : q.piece.index)));
-    g.use('word').t('atlas', 0, s.atlas).t('world', 1, this.t.up[3].tex).f('stage', W, H).f('atlasPx', s.atlasW, s.atlasH).f('soft', 0.035).f('line', 0).f('sheen', s.dark ? 0 : 1);
-    const y0 = s.y + s.copies * s.copyStep * S;
-    // Echoes come out of the line they repeat, and pass it on either side.
-    const unfold = this.calm ? 1 : ease((t - s.in - 0.12) / 0.55), pass = this.calm ? 0 : H * (0.02 + 0.05 * s.move.drive) * (2 * life - 1);
-    for (let copy = -s.copies; copy <= s.copies; copy++) {
-      for (const q of s.quads) {
-        const p = q.piece;
-        if (q.small && (copy || layer === 'back' || !s.noteOn)) continue; // the reading is always in front
-        const layerAlpha = layer === 'back' ? (s.depth > 0.004 ? 1 : 0) : 1 - s.depth;
-        if (!q.small && layerAlpha < 0.004) continue;
-        const enter = q.inAt + Math.abs(copy) * 0.07;
-        const k = (t - enter) / 0.42;
-        if (k <= 0) continue;
-        const Z = q.small ? 1 : S;
-        const grown = held(s.move, life, 0, 1);
-        const ox = q.small ? s.x + this.noteX(s) : s.x + copy * pass;
-        const oy = q.small ? s.y + (s.block.h + s.copies * 2 * s.copyStep) * S + s.noteGap + (s.block.h * S * (grown.z - 1 + (s.block.rows > 1 ? grown.y : 0))) / 2 : y0 + copy * s.copyStep * S * unfold;
-        // The word's own middle, and how far that is from the line's.
-        const mx = ox + (p.x + p.w / 2) * Z, my = oy + (p.y + p.h / 2) * Z, my0 = y0 + (p.y + p.h / 2) * Z;
-        const part: Part = { in: enter, out: s.out, order: p.index / n, row: p.row, cx: (mx - cx) / H, cy: (my0 - cy) / H, side };
-        const move = q.small ? CALM : s.move;
-        const at = (when: number) => {
-          const w = pose(move, part, when, soft), h = q.small ? { z: 1, x: 0, y: 0 } : held(move, clamp((when - s.in) / Math.max(0.1, s.out - s.in)), p.row, part.cy), z = h.z * (q.small ? 1 : beat);
-          return { ...w, x: (part.cx * (z - 1) + w.x + h.x) * H, y: (part.cy * (z - 1) + w.y + h.y) * H, z: w.z * z };
-        };
-        const now = at(t);
-        let alpha = now.a * (q.small ? 0.92 : layerAlpha);
-        let fill = q.timed ? clamp((t - q.start) / (q.end - q.start)) : 1;
-        if (t < q.start && q.timed) fill = 0;
-        if (s.kind === 'single' && !q.small) {
-          const next = s.quads.find((z) => !z.small && z.piece.index === p.index + 1);
-          alpha *= 1 - (next ? clamp((t - next.start + 0.05) / 0.1) : 0); fill = 1;
-        }
-        if (alpha < 0.004 || Math.abs(now.rise) >= 1) continue;
-        // Half a film frame of shutter: what moves fast is drawn along its way.
-        const was = q.small ? now : at(Math.max(enter + 0.001, t - SHUTTER));
-        const c = Math.cos(-now.r), sn = Math.sin(-now.r), vx = (now.x - was.x) / was.z, vy = (now.y - was.y) / was.z, size = now.z / was.z;
-        const sx = c * vx - sn * vy, sy = sn * vx + c * vy + (now.rise - was.rise) * p.h * Z;
-        const far = Math.max(Math.abs(sx) + (Math.abs(size - 1) * p.w * Z) / 2, Math.abs(sy) + (Math.abs(size - 1) * p.h * Z) / 2), moving = far > H * 0.0015;
-        const heat = q.timed ? Math.exp(-Math.max(0, t - q.start) / 0.5) * (t >= q.start ? 1 : 0) : Math.exp(-Math.max(0, k) * 1.6) * 0.5;
-        const pd = (q.aw - p.w) / 2, pdy = (q.ah - p.h) / 2;
-        const accent = !q.small && (p.row === s.accentRow) && !s.dark;
-        const nm = s.noteMix, col = q.small ? ([1 - 0.94 * nm, 0.99 - 0.94 * nm, 0.97 - 0.9 * nm] as const) : accent ? s.hue : s.sung;
-        const faint = copy ? 0.2 : 1;
-        g.f('at', q.ax / s.atlasW, q.ay / s.atlasH, q.aw / s.atlasW, q.ah / s.atlasH)
-          .f('rect', ox + (p.x - pd) * Z, oy + (p.y - pdy) * Z, q.aw * Z, q.ah * Z)
-          .f('inkBox', pd / q.aw, pdy / q.ah, p.w / q.aw, p.h / q.ah)
-          .f('pivot', mx, my).f('shift', now.x, now.y).f('turn', now.z, now.r, 0)
-          .f('smear', sx / (q.aw * Z), sy / (q.ah * Z), moving ? size : 0).f('grow', moving ? far / (q.aw * Z) : 0, moving ? far / (q.ah * Z) : 0)
-          .f('sung', col[0], col[1], col[2]).f('unsung', ...(q.small ? ([0.93 - 0.8 * nm, 0.92 - 0.8 * nm, 0.9 - 0.76 * nm] as [number, number, number]) : s.unsung)).f('halo', q.small ? 0.7 * (1 - nm) : (s.kind === 'verse' ? 0.55 : 0.4) * (1 - s.darkMix))
-            .f('unsungAlpha', q.small ? 0.66 : copy ? 0.5 : s.dark ? 0.5 : s.kind === 'verse' ? 0.62 : 0.7).f('glass', s.dark || q.small || s.kind === 'verse' ? 0 : 0.08)
-          .f('fill', copy ? 1 : fill).f('alpha', alpha * faint * dip).f('blur', now.blur * H).f('rise', now.rise).f('heat', s.dark ? 0 : heat * (q.small ? 0 : 1));
-        g.draw();
+  /** The card is up: what may still happen to it. On a cut it is set anew where it would hide a face or be hidden; within a shot, only for good reason. */
+  private keep(s: Scene, slot: Slot, t: number, dt: number, cut: boolean) {
+    const want = this.wants(s), view = this.look_(), left = s.card.out - t;
+    if (slot.shot !== s.shot) { s.shot = slot.shot; s.undo = STILL; }
+    if (this.film) {
+      const at = this.carry(s, slot), puts = s.set!.puts.map((p) => { const [x, y] = at(p.x, p.y); return { x, y, k: p.k }; });
+      const j = judge(view, want, puts, { front: !s.behind }), boxes = puts.map((p, i) => inkOf(want.words[i], p)), face = s.behind ? 0 : onFace(view, boxes);
+      this.stats.face = Math.round(face * 100);
+      // In a new shot it is set anew for less than it is within one.
+      const fresh = cut || this.last - this.eyes.cutAt < 0.2;
+      const bad = s.behind ? !want.mayHide || j.lost > (fresh ? 0.24 : 0.34) || j.worst > (fresh ? 0.36 : 0.52) : face > (fresh ? 0.03 : 0.14);
+      s.bad = bad ? s.bad + dt : Math.max(0, s.bad - dt * 2);
+      if (bad && ((fresh && left > 0.2) || (s.bad > 0.3 && left > 0.6 && s.moves < 3))) {
+        if (fresh) this.place(s, slot, true);
+        else if (!s.dip) s.dip = this.last;
       }
+      if (cut && !reads(s.ink, this.under(s))) this.paint(s);
+      if (s.dip && this.last - s.dip > 0.1 && s.bad) this.place(s, slot, true);
+      if (s.dip && this.last - s.dip > 0.26) s.dip = 0;
     }
+    s.depth += clamp((s.behind ? 1 : 0) - s.depth, -dt / 0.15, dt / 0.15);
   }
-  private noteX(s: Scene): number {
-    if (!s.note) return 0;
-    const lean = s.kind === 'verse' || s.kind === 'lockup' || (s.block !== s.settings[0].block && !s.foot) || (s.kind === 'title' && this.o.song.picture === 'still') ? 0 : (s.block.w * s.scale - s.note.w) / 2;
-    return clamp(s.x + lean, this.W * 0.03, this.W * 0.97 - s.note.w) - s.x;
+
+  /** Moves a point as the camera has moved the scene since the card was set, but never quite out of the picture. */
+  private carry(s: Scene, slot: Slot, part = 1): (x: number, y: number) => [number, number] {
+    const b = s.box, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    if (!this.film || this.calm || slot.shot !== s.shot) return (x, y) => [x, y];
+    const f = this.frame(false), P = f.h, X = f.x + f.w / 2, Y = f.y + f.h / 2, m = chain(s.undo, part === 1 ? slot.cam : chain(slot.cam, { x: -slot.step.x * (1 - part), y: -slot.step.y * (1 - part), s: 1, r: 0 }));
+    const [u, v] = apply(m, (cx - X) / P, (cy - Y) / P), dx = u * P + X - cx, dy = v * P + Y - cy, bare = this.frame();
+    const held = (d: number, room: number) => { const r = Math.max(this.H * 0.05, room); return r * Math.tanh(d / r); };
+    const hx = held(dx, dx > 0 ? bare.x + bare.w - b.x - b.w + b.w * 0.12 : b.x - bare.x + b.w * 0.12), hy = held(dy, dy > 0 ? bare.y + bare.h - b.y - b.h : b.y - bare.y);
+    const z = Math.exp(0.42 * Math.tanh(Math.log(m.s) / 0.42)), r = 0.16 * Math.tanh(m.r / 0.16), c = Math.cos(r) * z, n = Math.sin(r) * z;
+    return (x, y) => [cx + hx + c * (x - cx) - n * (y - cy), cy + hy + n * (x - cx) + c * (y - cy)];
+  }
+
+  private drawScene(s: Scene, slot: Slot, t: number, layer: 'back' | 'front') {
+    const g = this.g, { W, H } = this, { card, kit } = s, set = s.set!;
+    const share = layer === 'back' ? (s.depth > 0.004 ? 1 : 0) : 1 - s.depth;
+    const since = this.last - s.dip, dip = !s.dip ? 1 : since < 0.1 ? 1 - since / 0.1 : clamp((since - 0.1) / 0.14);
+    const beat = this.calm || !card.loud ? 1 : 1 + this.ears.pulse * 0.012, grow = (when: number) => (this.calm ? 1 : drift(when - card.in, card.loud)) * beat;
+    const cx = s.box.x + s.box.w / 2, cy = s.box.y + s.box.h / 2, now = this.carry(s, slot), was = this.carry(s, slot, 0.5);
+    const [ox, oy] = now(cx, cy), [px, py] = now(cx + 100, cy), turn = Math.atan2(py - oy, px - ox), size = Math.hypot(px - ox, py - oy) / 100;
+    const way = cx < W * 0.5 ? -1 : 1, out = card.out;
+    this.count = 0;
+    const put = (w: Word, p: Put, i: number, color: RGB, alpha: number, shadow = false) => {
+      const e = w.e * p.k, mid = p.x + ((w.m.left + w.m.right) / 2) * e, tall = (w.m.up * e) / H, luck = w.luck;
+      if (t < w.at) return;
+      w.m.letters.forEach((l, j) => {
+        if (this.count >= MANY) return;
+        const gx = p.x + (l.pen + (l.left + l.right) / 2) * e, gy = p.y + ((l.down - l.up) / 2) * e, part: Place = { j, n: w.m.letters.length, dx: (gx - mid) / H, tall, way, luck };
+        const how: Enter = w.small || this.calm ? 'develop' : s.how;
+        const at = (when: number, place: typeof now): Pose & { X: number; Y: number; Z: number } => {
+          const a = w.small ? { ...REST, a: clamp((when - w.at) / 0.18) } : this.calm ? { ...REST, a: clamp((when - w.at) / 0.25) } : enter(how, part, when - w.at), b = leave(how, card.rest, part, when - out), z = grow(when);
+          const x = cx + (gx - cx) * z + (a.x + b.x) * H, y = cy + (gy - cy) * z + (a.y + b.y) * H, [X, Y] = place(x, y);
+          return { x: 0, y: 0, z: a.z * b.z, r: a.r + b.r, a: a.a * b.a, blur: Math.max(a.blur, b.blur), heat: a.heat + b.heat, sunk: a.sunk + b.sunk, X, Y, Z: a.z * b.z * z };
+        };
+        const A = at(t, now);
+        const al = A.a * alpha;
+        if (al < 0.004 || Math.abs(A.sunk) >= 0.995) return;
+        // Half a film frame of shutter: what moves fast is drawn along its way, and so is what the camera sweeps past.
+        const B = t - SHUTTER > w.at ? at(t - SHUTTER, was) : A;
+        const G = w.glyphs[j], k = e / G.em, hw = (G.sw / 2) * k, hh = (G.sh / 2) * k, Z = A.Z * size, r = turn + A.r, c = Math.cos(r), n = Math.sin(r);
+        const vx = A.X - B.X, vy = A.Y - B.Y, lx = (c * vx + n * vy) / (hw * Z), ly = (-n * vx + c * vy) / (hh * Z);
+        const N = this.numbers, q = this.count++ * 24, y0 = G.pad / G.sh;
+        N[q] = A.X; N[q + 1] = A.Y; N[q + 2] = hw; N[q + 3] = hh;
+        N[q + 4] = G.sx / s.sheetW; N[q + 5] = G.sy / s.sheetH; N[q + 6] = G.sw / s.sheetW; N[q + 7] = G.sh / s.sheetH;
+        N[q + 8] = Z; N[q + 9] = c; N[q + 10] = n; N[q + 11] = al;
+        N[q + 12] = color[0]; N[q + 13] = color[1]; N[q + 14] = color[2]; N[q + 15] = s.ink.dark ? 0 : A.heat;
+        N[q + 16] = lx; N[q + 17] = ly; N[q + 18] = A.Z / B.Z; N[q + 19] = A.blur * H + (shadow ? H * 0.006 : 0);
+        // Letters of a word sink behind one line, whatever their own height.
+        N[q + 20] = A.sunk; N[q + 21] = y0; N[q + 22] = 1 - y0; N[q + 23] = 1 / k;
+        void i;
+      });
+    };
+    if (share > 0.004) s.words.forEach((w, i) => put(w, set.puts[i], i, w.quiet || (kit.duo && !w.key) ? s.ink.quiet : s.ink.main, share * dip));
+    if (layer === 'front') {
+      const veil: RGB = s.ink.dark ? [1, 1, 1] : [0, 0, 0];
+      s.small.forEach((w, i) => { if (s.smallPuts[i]) { put(w, s.smallPuts[i], i, veil, 0.34 * dip, true); } });
+      s.small.forEach((w, i) => { if (s.smallPuts[i]) put(w, s.smallPuts[i], i, s.ink.quiet, 0.96 * dip); });
+    }
+    if (this.count) g.use('word').t('sheet', 0, s.sheet).f('stage', W, H).drawMany(this.numbers, this.count);
   }
 
   private blurChain(src: WebGLTexture, w: number, h: number, downs: Target[], ups: Target[], keep: number, crop: [number, number, number, number] = [0, 0, 1, 1]) {
@@ -508,35 +448,37 @@ export class Stage {
     const t0 = performance.now();
     this.stats.fps += (1 / dt - this.stats.fps) * 0.05;
     this.ears.attach(); this.ears.tick(now, dt);
-    const g = this.g, gl = g.gl, song = this.o.song;
-    const t = this.now();
+    const g = this.g, gl = g.gl, film = this.film;
     const slot = this.ring[this.shown];
+    const t = this.now(slot);
 
-    // Which lines are on, and soon.
-    const wants = this.want(t);
-    for (const [k, s] of this.scenes) if (!wants.some((w) => w.key === k)) { gl.deleteTexture(s.atlas); this.scenes.delete(k); }
+    // Which cards are on, and soon: songs have a few hundred, a search isn't worth it.
+    const goes = (c: Card) => c.out + (this.calm ? 0.2 : leaving(this.calm ? 'develop' : c.loud ? this.kit.hit : this.kit.enter, c.rest));
+    const soon = this.deck.filter((c) => t > c.in - 2.2 && t < goes(c));
+    for (const [k, s] of this.scenes) if (!soon.includes(s.card)) { gl.deleteTexture(s.sheet); this.scenes.delete(k); }
     let built = false;
-    for (const w of wants) if (!this.scenes.has(w.key) && !built) { this.scenes.set(w.key, this.build(w.key, w.i, w.in, w.out)); built = true; }
-    const live = [...this.scenes.values()].filter((s) => t >= s.in && t < s.out + LEAVE + 0.02);
-    let depth = 0, dark = 0;
+    for (const c of soon) if (!this.scenes.has(c.id) && (!built || t >= c.in)) { this.scenes.set(c.id, this.build(c)); built = true; }
+    const live = [...this.scenes.values()].filter((s) => t >= s.card.in);
     const freshCut = this.cutFrame > this.seenCut && this.shownFrame >= this.cutFrame;
     if (freshCut) this.seenCut = this.cutFrame;
+    let depth = 0;
     for (const s of live) {
-      const first = !s.placed;
-      if (first) this.place(s);
-      else if (song.picture === 'film') this.keep(s, t, dt, freshCut, !!this.matte?.ready && slot.hasMask);
-      this.tone(s, first, freshCut);
-      s.darkMix += clamp((s.dark ? 1 : 0) - s.darkMix, -dt / 0.2, dt / 0.2); s.noteMix += clamp((s.noteDark ? 1 : 0) - s.noteMix, -dt / 0.2, dt / 0.2);
-      depth = Math.max(depth, s.depth); dark = Math.max(dark, s.darkMix);
+      if (!s.set) this.place(s, slot); else this.keep(s, slot, t, dt, freshCut);
+      depth = Math.max(depth, s.depth);
+      if (!s.hit && t >= s.hitAt) { s.hit = true; if (s.card.loud && this.o.look !== 'cinema' && !this.calm && t - s.hitAt < 0.2) { this.kick = 1; this.kickWay = -this.kickWay; } }
     }
-    const on = live.some((s) => t < s.out);
+    const lead = live.filter((s) => t < s.card.out).pop() ?? live[live.length - 1] ?? null, on = !!lead && t < lead.card.out;
     const lerp = (a: number, b: number, s: number) => a + (b - a) * Math.min(1, dt / s);
-    this.expose = lerp(this.expose, on ? (song.picture === 'film' ? 0.93 + 0.07 * dark : 0.68) : (song.picture === 'film' ? 1 : 0.97), 0.45);
-    this.scrim = lerp(this.scrim, on ? (song.picture === 'film' ? 0.55 : 0.12) : 0, 0.25);
-    // A film keeps its own framing; a still scene breathes with the song.
-    this.zoomed = song.picture === 'film' ? 1 : 1.012 + 0.006 * this.ears.pulse;
-    this.bars = freshCut || this.born + 1500 > performance.now() ? this.eyes.bars : lerp(this.bars, this.eyes.bars, 0.35);
-    this.field = lerp(this.field, song.picture === 'film' ? 0 : 1, 0.6);
+    this.expose = lerp(this.expose, film ? 1 : on ? 0.72 : 0.97, 0.45);
+    if (lead) {
+      const { ink } = lead, cinema = this.o.look === 'cinema', f = this.eyes, at = this.inPicture(lead.box.x, lead.box.y, lead.box.w, lead.box.h);
+      this.lightHere = lerp(this.lightHere, film ? f.over(f.light, ...at) : 0.25, freshCut ? 0.001 : 0.3);
+      const to = ink.dark ? { lit: 0.25, skin: 0.25, air: 0.05, shine: 0 } : ink.paint === 'glow' ? { lit: 0.12, skin: 0.12, air: 0, shine: cinema ? 0.55 : 0.85 } : ink.paint === 'tint' ? { lit: 0.45, skin: 0.22, air: 0.05, shine: 0.2 } : { lit: 0.35, skin: 0.16, air: 0.05, shine: 0.1 };
+      this.stuff = to; this.dark = ink.dark ? 1 : 0;
+      this.dim = lerp(this.dim, !on ? 0 : !film ? 0.14 : ink.dark ? 0.25 : Math.max(ink.paint === 'glow' ? 0.4 : 0, dimmed(ink, this.under(lead))) * (cinema ? 0.9 : 1), freshCut ? 0.001 : on ? 0.16 : 0.45);
+    } else this.dim = lerp(this.dim, 0, 0.3);
+    this.kick *= Math.exp(-dt / 0.085);
+    this.field = lerp(this.field, film ? 0 : 1, 0.6);
 
     gl.disable(gl.BLEND);
     const crop = this.crop();
@@ -551,7 +493,7 @@ export class Stage {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     for (const [layer, target] of [['back', this.t.back], ['front', this.t.front]] as const) {
       g.to(target); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-      for (const s of live) this.drawScene(s, t, layer);
+      for (const s of live) this.drawScene(s, slot, t, layer);
     }
     // The letters' light and shade come from both layers together.
     g.to(this.t.words[0]); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -562,17 +504,21 @@ export class Stage {
     const cover = this.coverCard(t, dt);
     const lights = this.eyes.light.data, mean = lights.reduce((a, b) => a + b, 0) / lights.length;
     this.gain += (clamp(0.42 / Math.max(0.08, mean), 0.8, 2.8) - this.gain) * Math.min(1, dt / 1);
-    g.to(this.t.scene).use('scene').t('vid', 0, slot.tex).t('near', 1, this.t.up[1].tex).t('far', 2, this.t.up[4].tex).t('matte', 3, this.t.matte[1 - this.flip].tex).t('rough', 4, slot.mask).t('back', 5, this.t.back.tex).t('front', 6, this.t.front.tex).t('glow', 7, this.t.wordsUp[2].tex).t('shade', 8, this.t.wordsUp[3].tex)
-      .f('crop', ...crop).f('maskCrop', ...maskCrop).f('expose', this.expose).f('scrim', this.scrim).f('depth', slot.hasMask ? depth : 0).f('field', this.field).f('time', (now % 3600) + this.weather).f('aspect', this.W / this.H).f('accent', ...this.eyes.hue).f('pulse', this.ears.pulse).f('dark', dark).f('level', this.ears.level)
+    const px1080 = this.H / 1080, blown = Math.max(0, (this.frame(false).h / Math.max(1, this.vh)) * 0.6 - 0.35), beat = this.calm ? 0 : this.ears.pulse, { lit, skin, air, shine } = this.stuff;
+    g.to(this.t.scene).use('scene').t('vid', 0, slot.tex).t('near', 1, this.t.up[1].tex).t('far', 2, this.t.up[4].tex).t('matte', 3, this.t.matte[1 - this.flip].tex).t('rough', 4, slot.mask).t('back', 5, this.t.back.tex).t('front', 6, this.t.front.tex).t('glow', 7, this.t.wordsUp[3].tex).t('shade', 8, this.t.wordsUp[4].tex)
+      .f('crop', ...crop).f('maskCrop', ...maskCrop).f('expose', this.expose).f('dim', this.dim).f('dark', this.dark).f('depth', slot.hasMask ? depth : 0).f('field', this.field).f('time', (now % 3600) + this.weather).f('aspect', this.W / this.H).f('accent', ...this.eyes.hue).f('pulse', this.ears.pulse).f('level', this.ears.level)
+      .f('px', 1 / this.W, 1 / this.H).f('softness', film ? blown + 0.75 * px1080 : 0, film ? blown + 0.3 * px1080 : 0).f('light', this.lightHere).f('lit', film ? lit : 0).f('skin', film ? skin : 0).f('air', film ? air : 0).f('shine', shine * (1 + beat * 0.5)).f('frame', this.shownFrame % 997)
       .f('cover', ...cover.box).f('coverCrop', ...cover.crop).f('coverOn', cover.on).f('gain', this.gain).draw();
     this.blurChain(this.t.scene.tex, this.W, this.H, this.t.bloom, this.t.bloomUp, 0.35);
     const fade = this.leaving ? 1 - clamp((performance.now() - this.leaving) / 300) : clamp((performance.now() - this.born) / 900);
-    g.to(null, this.W, this.H).use('finish').t('scene', 0, this.t.scene.tex).t('bloom', 1, this.t.bloomUp[0].tex).t('raw', 2, slot.tex).f('crop', ...crop).f('time', now % 97).f('res', this.W, this.H).f('pulse', this.ears.pulse).f('grain', 1).f('bars', 0).f('own', this.field).f('fade', fade).draw();
+    const f = this.frame();
+    g.to(null, this.W, this.H).use('finish').t('scene', 0, this.t.scene.tex).t('bloom', 1, this.t.bloomUp[0].tex).t('raw', 2, slot.tex).f('crop', ...crop).f('time', now % 97).f('res', this.W, this.H).f('pulse', this.ears.pulse).f('grain', 1).f('own', this.field).f('fade', fade)
+      .f('punch', 0.03 * this.kick, 0.0035 * this.kick * this.kickWay, 0.002 * this.kick).f('frame', f.x / this.W, 1 - (f.y + f.h) / this.H, f.w / this.W, f.h / this.H).draw();
 
     const cost = performance.now() - t0;
     this.stats.frame += (cost - this.stats.frame) * 0.05;
     this.stats.matte = this.matte?.took ?? 0; this.stats.faces = this.faces?.ready ? this.faces.took : -1; this.stats.depth = depth; this.stats.tier = this.tier; this.stats.res = `${this.W}x${this.H}`;
-this.stats.scenes = live.map((s) => `${s.key}:${s.kind}:${s.foot ? 'foot' : s.block === s.settings[0].block ? 'wide' : 'col'}x${s.scale}@${Math.round(s.x)},${Math.round(s.y)}:${s.behind ? 'b' : 'f'}:${s.dark ? 'ink' : 'light'}:${Math.round(inTheWay(this.view(), this.words(s), s.x, s.y, s.scale, s.behind) * 100)}:${s.move.enter}-${s.move.hold}-${s.move.exit}:${s.move.drive.toFixed(2)}`).join(' ');
+    this.stats.scenes = live.filter((s) => s.set).map((s) => `${s.card.id}:${s.card.loud ? 'loud' : 'spoken'}:${s.set!.how}x${Math.round(s.set!.size)}@${Math.round(s.box.x)},${Math.round(s.box.y)}:${s.behind ? 'b' : 'f'}:${s.ink.dark ? 'ink' : s.ink.paint}:${this.stats.face}:${s.how}:${s.card.words.map((w) => w.text).join('_')}`).join(' ');
     // Falling behind for three seconds: a smaller stage.
     if (!this.o.video.paused && performance.now() - this.born > 4000) {
       this.slowFrames = dt > 0.03 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 1.5);
@@ -589,17 +535,17 @@ this.stats.scenes = live.map((s) => `${s.key}:${s.kind}:${s.foot ? 'foot' : s.bl
   private gain = 1;
   /** The cover stands on the stage while nobody sings: at the start, and in the breaks. */
   private coverCard(t: number, dt: number): { box: [number, number, number, number]; crop: [number, number, number, number]; on: number } {
-    const L = this.lines;
+    const L = this.deck.filter((c) => c.line >= 0);
     let show = this.o.song.picture === 'still';
     if (show) {
-      const i = L.findIndex((l) => l.start > t);
-      const next = i < 0 ? Infinity : L[i].start, before = i < 0 ? L[L.length - 1] : L[i - 1];
-      const free = before ? this.window(L.indexOf(before)).out + 0.3 : -1;
+      const i = L.findIndex((c) => c.in > t);
+      const next = i < 0 ? Infinity : L[i].in, before = i < 0 ? L[L.length - 1] : L[i - 1];
+      const free = before ? before.out + 0.3 : -1;
       show = t > free && t < next - 1 && next - 1 - Math.max(free, 0) > 2.6;
     }
     this.sleeve += clamp((show ? 1 : 0) - this.sleeve, -dt / 0.7, dt / 1.1);
     const k = this.sleeve * this.sleeve * (3 - 2 * this.sleeve);
-    const opening = (L[0]?.start ?? 0) > 4.2 && t < (L[0]?.start ?? 0);
+    const opening = this.deck[0]?.line === -1 && t < (L[0]?.in ?? 0);
     const h = 0.58 * (0.94 + 0.06 * k) * (1 + 0.004 * this.ears.pulse), w = (h * this.H) / this.W;
     // Beside the title while there is one, else in the middle.
     const x = opening ? 0.5 - w - 0.035 : 0.5 - w / 2;
@@ -608,6 +554,6 @@ this.stats.scenes = live.map((s) => `${s.key}:${s.kind}:${s.foot ? 'foot' : s.bl
   get quiet() { return this.eyes.quiet; }
   get moving() { return this.eyes.moving; }
   /** For the test bench. */
-  peek() { return { ...this.stats, t: this.now(), people: this.eyes.people, sure: this.eyes.sure, hue: this.eyes.hue.map((x) => +x.toFixed(2)), quiet: +this.eyes.quiet.toFixed(1), moving: +this.eyes.moving.toFixed(1), pulse: this.ears.pulse, level: this.ears.level, plan: this.plan.map((p) => p.kind).join(','), units: this.lines.slice(0, 3).map((l) => units(l.text)) }; }
+  peek() { const c = this.cam; return { ...this.stats, t: this.shown < 0 ? 0 : this.now(this.ring[this.shown]), kit: `${this.kit.name} ${this.kit.paint}${this.kit.duo ? ' duo' : ''}`, cards: this.deck.length, cam: [c.x, c.y, c.s, c.r].map((x) => +x.toFixed(3)), people: this.eyes.people, sure: this.eyes.sure, bars: this.eyes.bars, hue: this.eyes.hue.map((x) => +x.toFixed(2)), quiet: +this.eyes.quiet.toFixed(1), moving: +this.eyes.moving.toFixed(1), pulse: this.ears.pulse, level: this.ears.level }; }
 }
 export type { VoiceName };

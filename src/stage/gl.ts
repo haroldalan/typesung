@@ -5,6 +5,7 @@ export class GL {
   readonly half: boolean;
   private quad: WebGLVertexArrayObject;
   private programs = new Map<string, { p: WebGLProgram; u: Map<string, WebGLUniformLocation | null> }>();
+  private many: { vao: WebGLVertexArrayObject; buf: WebGLBuffer };
   private cur!: { p: WebGLProgram; u: Map<string, WebGLUniformLocation | null> };
 
   constructor(canvas: HTMLCanvasElement) {
@@ -19,6 +20,12 @@ export class GL {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    // The same square, drawn many times with six fours of numbers for each (WORD_VS).
+    const vao = gl.createVertexArray()!; gl.bindVertexArray(vao);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const buf = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    for (let i = 0; i < 6; i++) { gl.enableVertexAttribArray(i + 1); gl.vertexAttribPointer(i + 1, 4, gl.FLOAT, false, 96, i * 16); gl.vertexAttribDivisor(i + 1, 1); }
+    gl.bindVertexArray(this.quad); this.many = { vao, buf };
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   }
 
@@ -34,7 +41,7 @@ export class GL {
     const p = gl.createProgram()!;
     gl.attachShader(p, mk(gl.VERTEX_SHADER, vs));
     gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs));
-    gl.bindAttribLocation(p, 0, 'a');
+    gl.bindAttribLocation(p, 0, 'a'); for (let i = 0; i < 6; i++) gl.bindAttribLocation(p, i + 1, `i${i}`);
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`${name}: ${gl.getProgramInfoLog(p)}`);
     this.programs.set(name, { p, u: new Map() });
@@ -59,6 +66,14 @@ export class GL {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, t?.fb ?? null);
     gl.viewport(0, 0, t?.w ?? w!, t?.h ?? h!);
+    return this;
+  }
+  /** One square for every 24 numbers. */
+  drawMany(numbers: Float32Array, n: number) {
+    const gl = this.gl;
+    if (!n) return this;
+    gl.bindVertexArray(this.many.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.many.buf); gl.bufferData(gl.ARRAY_BUFFER, numbers.subarray(0, n * 24), gl.DYNAMIC_DRAW);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); gl.bindVertexArray(this.quad);
     return this;
   }
   draw() { this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, 4); return this; }

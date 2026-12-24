@@ -13,7 +13,7 @@ export async function loadFonts(text: string, urlOf: (file: string) => string): 
   const points = new Set<number>([...text, ...text.toUpperCase(), ...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz '].map((c) => c.codePointAt(0)!));
   const jobs: Promise<void>[] = [];
   for (const [name, face] of Object.entries(FACES)) {
-    const basic = name === 'Grotesk' || name.startsWith('Serif') && !/KR|JP/.test(name);
+    const basic = /^(?:Grotesk|Anton|Instrument)/.test(name) || (name.startsWith('Serif') && !/KR|JP/.test(name));
     for (const [file, ranges] of face.slices) {
       // A typeface for another script is only read for that script's letters.
       const pts = basic ? points : new Set([...points].filter((p) => p > 0x2ff));
@@ -41,21 +41,33 @@ const fam = (...n: string[]) => n.map((x) => `"${PREFIX}${x}"`).join(', ');
 export interface Voice {
   family: string;
   weight: number;
-  /** Letters in capitals (scripts that have them). */
-  caps: boolean;
-  /** Has a width axis: rows are fitted by drawing the letters wider or narrower, not by stretching them. */
-  elastic: boolean;
+  /** How letters are written, whatever the source has. */
+  letters: 'upper' | 'lower' | 'as written';
+  /** Width of the letters, where the typeface has an axis for it. */
+  stretch: CanvasFontStretch;
+  /** Between letters, em. */
   tracking: number;
-  /** Space between words, in em. */
+  /** Between words, em. */
   space: number;
 }
 
+const HEAVY = ['BlackHan', 'Dela', 'AnekDeva', 'AnekTamil'], PLAIN = ['SansKR', 'SansJP', 'AnekDeva', 'AnekTamil'], BOOK = ['SerifKR', 'SerifJP', 'AnekDeva', 'AnekTamil'];
+const SANS = 'system-ui, sans-serif', ROMAN = 'Georgia, serif';
 export const VOICES = {
-  loud: { family: `${fam('Grotesk', 'BlackHan', 'Dela', 'AnekDeva', 'AnekTamil')}, "Arial Black", system-ui, sans-serif`, weight: 860, caps: true, elastic: true, tracking: -0.03, space: 0.27 },
-  /** The same hand, speaking: verses. */
-  plain: { family: `${fam('Grotesk', 'SansKR', 'SansJP', 'AnekDeva', 'AnekTamil')}, system-ui, sans-serif`, weight: 700, caps: false, elastic: false, tracking: -0.022, space: 0.25 },
-  serif: { family: `${fam('Serif', 'SerifKR', 'SerifJP', 'AnekDeva', 'AnekTamil')}, Georgia, serif`, weight: 480, caps: false, elastic: false, tracking: -0.03, space: 0.22 },
-  italic: { family: `${fam('SerifItalic', 'SerifKR', 'SerifJP', 'AnekDeva', 'AnekTamil')}, Georgia, serif`, weight: 470, caps: false, elastic: false, tracking: -0.025, space: 0.22 },
-  small: { family: `${fam('Grotesk', 'SansKR', 'SansJP', 'AnekDeva', 'AnekTamil')}, system-ui, sans-serif`, weight: 560, caps: false, elastic: false, tracking: 0.005, space: 0.28 },
+  /** A poster's capitals: tall, narrow, black. */
+  poster: { family: `${fam('Anton', ...HEAVY)}, Impact, ${SANS}`, weight: 400, letters: 'upper', stretch: 'normal', tracking: -0.008, space: 0.2 },
+  /** The same loudness, drawn out wide. */
+  wide: { family: `${fam('Grotesk', ...HEAVY)}, "Arial Black", ${SANS}`, weight: 840, letters: 'upper', stretch: 'expanded', tracking: -0.045, space: 0.24 },
+  /** Heavy small letters, set tight. */
+  tight: { family: `${fam('Grotesk', ...PLAIN)}, ${SANS}`, weight: 740, letters: 'lower', stretch: 'normal', tracking: -0.058, space: 0.2 },
+  /** Quiet and modern: a film's opening titles. */
+  hush: { family: `${fam('Grotesk', ...PLAIN)}, ${SANS}`, weight: 480, letters: 'as written', stretch: 'normal', tracking: -0.045, space: 0.23 },
+  roman: { family: `${fam('Instrument', ...BOOK)}, ${ROMAN}`, weight: 400, letters: 'as written', stretch: 'normal', tracking: -0.028, space: 0.21 },
+  lean: { family: `${fam('InstrumentItalic', ...BOOK)}, ${ROMAN}`, weight: 400, letters: 'as written', stretch: 'normal', tracking: -0.028, space: 0.21 },
+  /** High contrast, for large sizes. */
+  didone: { family: `${fam('Serif', ...BOOK)}, ${ROMAN}`, weight: 400, letters: 'as written', stretch: 'normal', tracking: -0.035, space: 0.2 },
+  didoneLean: { family: `${fam('SerifItalic', ...BOOK)}, ${ROMAN}`, weight: 400, letters: 'as written', stretch: 'normal', tracking: -0.03, space: 0.2 },
+  /** How a line is read, beneath it. */
+  small: { family: `${fam('Grotesk', ...PLAIN)}, ${SANS}`, weight: 540, letters: 'as written', stretch: 'normal', tracking: -0.005, space: 0.27 },
 } satisfies Record<string, Voice>;
 export type VoiceName = keyof typeof VOICES;

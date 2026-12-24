@@ -1,6 +1,8 @@
-// What the stage knows about the picture: where the people are, how bright each part is,
-// the song's colour, and when the film cuts.
-import { grid, over, type Grid } from './placing';
+// What the stage knows about the picture: where the people are, how bright each part is, its colours, how the
+// camera moves, and when the film cuts.
+import { hsl, toHsl } from './colour';
+import { grid, over, type Grid } from './grid';
+import { STILL, TH, Tracker, TW, type Cam } from './track';
 
 export const GW = 32;
 export const GH = 18;
@@ -43,16 +45,18 @@ export class Eyes {
   bars = 0;
   /** The same at the sides, for an older film in a wide frame: each one's share of its width. */
   sides = 0;
-  private across = new OffscreenCanvas(120, 12);
-  private ax = this.across.getContext('2d', { willReadFrequently: true })!;
-  private columns = new Float32Array(120);
-  private strip = new OffscreenCanvas(12, 120);
-  private sx = this.strip.getContext('2d', { willReadFrequently: true })!;
-  private rows = new Float32Array(120);
+  private rows = new Float32Array(TH);
+  private columns = new Float32Array(TW);
   private looks = 0;
+  /** The camera's move since the frame before. */
+  camera: Cam = STILL;
+  private tracker = new Tracker();
+  private grey = new Float32Array(TW * TH);
+  /** The picture's colours, cell by cell: red, green, blue. */
+  colours = new Float32Array(GW * GH * 3);
   private pc = new OffscreenCanvas(PW, PH);
   private px = this.pc.getContext('2d', { willReadFrequently: true })!;
-  private c = new OffscreenCanvas(GW, GH);
+  private c = new OffscreenCanvas(TW, TH);
   private x = this.c.getContext('2d', { willReadFrequently: true })!;
   private before: Float32Array | null = null;
   private hues = new Float32Array(24);
@@ -100,16 +104,19 @@ export class Eyes {
   /** Returns true when the film just cut to another shot. */
   frame(v: CanvasImageSource, now: number, dt: number): boolean {
     this.x.globalCompositeOperation = 'copy';
-    this.x.drawImage(v, 0, 0, GW, GH);
-    this.x.globalCompositeOperation = 'source-over';
-    const d = this.x.getImageData(0, 0, GW, GH).data;
+    this.x.imageSmoothingQuality = 'medium';
+    this.x.drawImage(v, 0, 0, TW, TH);
+    const d = this.x.getImageData(0, 0, TW, TH).data, grey = this.grey, col = this.colours;
+    const next = new Float32Array(GW * GH), KX = TW / GW, KY = TH / GH, part = 1 / (KX * KY);
+    col.fill(0);
+    for (let y = 0, i = 0; y < TH; y++) for (let x = 0; x < TW; x++, i++) {
+      const r = d[i * 4] / 255, g = d[i * 4 + 1] / 255, b = d[i * 4 + 2] / 255, l = r * 0.2126 + g * 0.7152 + b * 0.0722, c = ((y / KY) | 0) * GW + ((x / KX) | 0);
+      grey[i] = l; next[c] += l * part; col[c * 3] += r * part; col[c * 3 + 1] += g * part; col[c * 3 + 2] += b * part;
+    }
     let diff = 0;
-    const next = new Float32Array(GW * GH);
     for (let i = 0; i < GW * GH; i++) {
-      const r = d[i * 4] / 255, g = d[i * 4 + 1] / 255, b = d[i * 4 + 2] / 255;
-      const l = r * 0.2126 + g * 0.7152 + b * 0.0722;
-      next[i] = l;
-      if (this.before) diff += Math.abs(l - this.before[i]);
+      const r = col[i * 3], g = col[i * 3 + 1], b = col[i * 3 + 2];
+      if (this.before) diff += Math.abs(next[i] - this.before[i]);
       const hi = Math.max(r, g, b), lo = Math.min(r, g, b), c = hi - lo;
       if (c > 0.12) {
         const h = hi === r ? ((g - b) / c + 6) % 6 : hi === g ? (b - r) / c + 2 : (r - g) / c + 4;
@@ -129,9 +136,11 @@ export class Eyes {
       }
       this.ref = next; this.refAt = now;
     }
-    if (this.seen % 4 === 0) this.findBars(v);
-    const cut = !!this.before && diff > 0.13 && now - this.cutAt > 0.25;
-    if (cut) this.cutAt = now;
+    if (this.seen % 3 === 0) this.findBars(d);
+    this.camera = this.tracker.step(grey, (x, y) => over(this.person, x - 0.02, y - 0.03, 0.04, 0.06));
+    // Another shot: much is different, or something is and nothing in it can be followed.
+    const cut = !!this.before && (diff > 0.13 || (diff > 0.055 && this.tracker.sure < 0.25)) && now - this.cutAt > 0.2;
+    if (cut) { this.cutAt = now; this.camera = STILL; this.tracker.forget(); this.tracker.step(grey); }
     if (!cut) this.motion += (diff / Math.max(dt, 0.02) - this.motion) * Math.min(1, dt / 1.6);
     this.before = next;
     if (++this.seen % 10 === 0) {
@@ -147,27 +156,46 @@ export class Eyes {
     return cut;
   }
 
-  private findBars(v: CanvasImageSource) {
-    const N = 120;
-    this.sx.drawImage(v, 0, 0, 12, N);
-    const d = this.sx.getImageData(0, 0, 12, N).data;
-    let lit = 0;
-    for (let y = 0; y < N; y++) { let m = 0; for (let x = 0; x < 12; x++) { const i = (y * 12 + x) * 4; m = Math.max(m, d[i], d[i + 1], d[i + 2]); } m /= 255; if (m > 0.2) lit++; this.rows[y] = Math.max(this.rows[y], m); }
-    if (lit > N * 0.3) this.looks++;
-    let top = 0, foot = 0;
-    while (top < N / 2 && this.rows[top] < 0.075) top++;
-    while (foot < N / 2 && this.rows[N - 1 - foot] < 0.075) foot++;
-    const b = Math.min(top, foot);
+  /** Rows and columns that have been black for the last seconds, but for a logo in them. */
+  private findBars(d: Uint8ClampedArray) {
+    const lit = (at: (k: number) => number, n: number) => { let on = 0; for (let k = 0; k < n; k++) { const i = at(k) * 4; if (Math.max(d[i], d[i + 1], d[i + 2]) > 19) on++; } return on / n; };
+    let bright = 0;
+    const row = Array.from({ length: TH }, (_, y) => lit((x) => y * TW + x, TW)), column = Array.from({ length: TW }, (_, x) => lit((y) => y * TW + x, TH));
+    for (const r of row) if (r > 0.12) bright++;
+    // A dark shot says nothing about where the picture ends.
+    if (bright < TH * 0.45) return;
+    this.looks++;
+    row.forEach((r, y) => { this.rows[y] = Math.max(this.rows[y] * 0.93, r); }); column.forEach((r, x) => { this.columns[x] = Math.max(this.columns[x] * 0.93, r); });
+    const ends = (a: Float32Array, n: number) => { let p = 0, q = 0; while (p < n / 2 && a[p] < 0.12) p++; while (q < n / 2 && a[n - 1 - q] < 0.12) q++; return [p, q]; };
+    const [top, foot] = ends(this.rows, TH), [left, right] = ends(this.columns, TW);
     // Both alike, neither a sliver nor most of the picture, and seen often enough to be sure.
-    this.ax.drawImage(v, 0, 0, N, 12);
-    const e = this.ax.getImageData(0, 0, N, 12).data;
-    for (let x = 0; x < N; x++) { let m = 0; for (let y = 0; y < 12; y++) { const i = (y * N + x) * 4; m = Math.max(m, e[i], e[i + 1], e[i + 2]); } this.columns[x] = Math.max(this.columns[x], m / 255); }
-    let left = 0, right = 0;
-    while (left < N / 2 && this.columns[left] < 0.075) left++;
-    while (right < N / 2 && this.columns[N - 1 - right] < 0.075) right++;
-    const s = Math.min(left, right);
-    this.sides = this.looks >= 4 && s >= 3 && s <= N * 0.36 && Math.abs(left - right) <= 2 ? (Math.max(left, right) + 0.5) / N : 0;
-    this.bars = this.looks >= 4 && b >= 3 && b <= N * 0.2 && Math.abs(top - foot) <= 2 ? (Math.max(top, foot) + 1.8) / N : 0;
+    this.sides = this.looks >= 4 && Math.min(left, right) >= 3 && left <= TW * 0.36 && Math.abs(left - right) <= 2 ? (Math.max(left, right) + 0.5) / TW : 0;
+    this.bars = this.looks >= 4 && Math.min(top, foot) >= 2 && top <= TH * 0.2 && Math.abs(top - foot) <= 2 ? (Math.max(top, foot) + 0.5) / TH : 0;
+  }
+
+  /** The strongest colours of this very shot, each at least a sixth of the wheel from the ones before it: hue 0..360, how much of the picture shows it, 0..1. */
+  palette(): { h: number; much: number }[] {
+    const bins = new Float32Array(24);
+    for (let i = 0; i < GW * GH; i++) {
+      const [h, s, l] = toHsl(this.colours[i * 3], this.colours[i * 3 + 1], this.colours[i * 3 + 2]);
+      if (l < 0.04) continue;
+      const skin = h > 8 && h < 42 && s < 0.62 ? 0.18 : 1;
+      bins[Math.floor(h / 15) % 24] += s * s * Math.min(1, l * 3) * skin;
+    }
+    const out: { h: number; much: number }[] = [];
+    for (let go = 0; go < 3; go++) {
+      let best = 0; bins.forEach((v, i) => { if (v > bins[best]) best = i; });
+      if (bins[best] <= 0) break;
+      out.push({ h: best * 15 + 7.5, much: bins[best] / (GW * GH) });
+      for (let k = -3; k <= 3; k++) bins[(best + k + 24) % 24] = 0;
+    }
+    return out;
+  }
+  /** The mean colour of a box of the picture. */
+  colour(x: number, y: number, w: number, h: number): [number, number, number] {
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let j = Math.max(0, Math.floor(y * GH)); j < Math.min(GH, Math.ceil((y + h) * GH)); j++) for (let i = Math.max(0, Math.floor(x * GW)); i < Math.min(GW, Math.ceil((x + w) * GW)); i++) { const k = (j * GW + i) * 3; r += this.colours[k]; g += this.colours[k + 1]; b += this.colours[k + 2]; n++; }
+    return n ? [r / n, g / n, b / n] : [0, 0, 0];
   }
 
   /** Mean of a grid over a box of the picture (0..1, y down). */
@@ -181,11 +209,4 @@ export class Eyes {
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const k = j * GW + i; s += Math.abs(l[k] - l[k + 1]) + Math.abs(l[k] - l[k + GW]); n++; }
     return n ? s / n : 0;
   }
-}
-
-export function hsl(h: number, s: number, l: number): [number, number, number] {
-  const k = (n: number) => (n + h / 30) % 12;
-  const a = s * Math.min(l, 1 - l);
-  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
-  return [f(0), f(8), f(4)];
 }
