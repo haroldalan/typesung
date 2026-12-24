@@ -11,11 +11,12 @@ const read = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) :
 fs.mkdirSync(path.join(out, 'raw'), { recursive: true });
 
 const state = () => { document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button-modern')?.click(); const d = document.querySelector('#movie_player'), p = JSON.parse(document.documentElement.dataset.lvPeek ?? 'null'), v = d?.querySelector('video'); return { ad: !!d?.classList.contains('ad-showing'), up: !!document.querySelector('canvas.lv-stage'), why: p?.why ?? null, fit: p?.fit ?? null, lines: p?.lines ?? null, button: ((x) => x && (x.title || x.getAttribute('aria-label') || x.textContent))(document.querySelector('.lv-button')) || null, seconds: v?.duration ?? 0, wrong: document.querySelector('.ytp-error')?.innerText?.slice(0, 80) ?? null }; };
-/** A browser that serves eight videos: a new one compiles every shader again. What the extension keeps, it keeps for each video apart. */
+/** Openly a driven browser: YouTube plays it some 40 s from one opening, and a stretch fits in that.
+ *  One serves eight videos: a new one compiles every shader again. What the extension keeps, it keeps for each video apart. */
 async function start() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lv-score-'));
-  const browser = await puppeteer.launch({ executablePath: process.env.CHROME, headless: true, userDataDir: dir, enableExtensions: true, pipe: true, protocolTimeout: 90000, ignoreDefaultArgs: ['--enable-automation'], defaultViewport: { width: 1280, height: 720, deviceScaleFactor: 1.5 },
-    args: [`--load-extension=${build}`, `--disable-extensions-except=${build}`, '--mute-audio', '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--disable-blink-features=AutomationControlled', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME, headless: true, userDataDir: dir, enableExtensions: true, pipe: true, protocolTimeout: 90000, defaultViewport: { width: 1280, height: 720, deviceScaleFactor: 1.5 },
+    args: [`--load-extension=${build}`, `--disable-extensions-except=${build}`, '--mute-audio', '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
   const stop = async () => { await Promise.race([browser.close(), wait(4000)]); try { browser.process()?.kill('SIGKILL'); } catch { /* gone */ } await wait(200); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); };
   try {
     const ext = new URL((await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().startsWith('chrome-extension://'), { timeout: 40000 })).url()).host, set = await browser.newPage();
