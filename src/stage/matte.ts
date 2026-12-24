@@ -1,3 +1,5 @@
+import type { Box } from './grid';
+
 /** A line to one of our hidden frames, which look at pictures: one finds people (entrypoints/matte), one finds faces (entrypoints/faces). */
 export class Looker<T> {
   ready = false;
@@ -29,14 +31,15 @@ export class Looker<T> {
     document.documentElement.append(f);
   }
   get inFlight() { return this.waiting.size; }
-  async find(bitmap: ImageBitmap): Promise<T | null> {
+  /** `parts`: which parts of the picture `bitmap` holds, one below the other, 0..1. */
+  async find(bitmap: ImageBitmap, parts: Box[] = [{ x: 0, y: 0, w: 1, h: 1 }]): Promise<T | null> {
     if (!this.port || !this.ready) { bitmap.close(); return null; }
     const id = this.next++;
     const t0 = performance.now();
     return new Promise((resolve) => {
       const stop = setTimeout(() => { if (this.waiting.delete(id)) resolve(null); }, 1500);
       this.waiting.set(id, (m) => { clearTimeout(stop); this.took += (performance.now() - t0 - this.took) * 0.1; resolve(m); });
-      this.port!.postMessage({ id, bitmap }, [bitmap]);
+      this.port!.postMessage({ id, bitmap, parts }, [bitmap]);
     });
   }
   close() { this.port?.close(); this.frame.remove(); this.waiting.forEach((r) => r(null)); this.waiting.clear(); this.ready = false; }

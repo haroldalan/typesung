@@ -24,7 +24,7 @@ void main(){ vec2 d=px; vec4 c = texture(s,uv)*.25;
  * The person's outline from the model is 256 px wide. Each pixel here takes the answer of the
  * nearby model pixels whose colour it shares, so the edge lands on the edge in the picture.
  */
-export const MATTE = `in vec2 uv; out vec4 o; uniform sampler2D mask; uniform sampler2D vid; uniform sampler2D prev; uniform vec2 px; uniform float carry; uniform vec4 crop;
+export const MATTE = `in vec2 uv; out vec4 o; uniform sampler2D mask; uniform sampler2D vid; uniform sampler2D prev; uniform vec2 px; uniform float carry; uniform vec4 crop; uniform vec4 face[4]; // face: middle and half its size, of heads there are for certain
 void main(){
  vec2 u = crop.xy + uv*crop.zw;
  vec3 me = texture(vid, u).rgb; float sum=0., w=0.;
@@ -32,6 +32,8 @@ void main(){
   vec2 q = u + vec2(x,y)*px*1.15; float m = texture(mask, vec2(q.x,1.-q.y)).a; vec3 c = texture(vid, q).rgb - me;
   float k = exp(-dot(c,c)*46.) * exp(-float(x*x+y*y)*.16); sum += m*k; w += k; }
  float m = smoothstep(.42,.80, sum/max(w,1e-4));
+ // An outline with a hole in it, where a face is known to be, is closed there.
+ for(int i=0;i<4;i++) if(face[i].z>0.) m = max(m, 1.-smoothstep(.72,1.,length((u-face[i].xy)/face[i].zw)));
  // A little of the last outline stills the edge; where somebody has moved, it would be their ghost.
  float was = texture(prev,uv).r; o = vec4(mix(m, was, carry*(1.-smoothstep(.12,.4,abs(was-m))))); }`;
 
@@ -135,7 +137,7 @@ void main(){
  float n = hash(floor(gl_FragCoord.xy/1.5)+fract(frame*vec2(.713,.371))*511.)-.5;
  float mat = mix(1., fall, lit)*mix(1., tooth, skin)*(1.+n*.16);
  vec3 haze = wide*(1.-dim*.5);
- vec3 bw = mix(b.rgb*mat, haze*b.a, air), fw = f.rgb*mix(1., mat, .7);
+ vec3 bw = mix(b.rgb*mat, haze*b.a, air), fw = f.rgb*mix(1., fall, lit*.35)*mix(1., tooth, skin*.12)*(1.+n*.12); // in front of people nothing of them shows through
  bw *= 1.-.5*r;                                   // the person's shadow falls on the letters
  // Light from bright places creeps over the letters' edges.
  float edge = b.a*(1.-smoothstep(.35,1.,texture(glow,uv).a)); bw += lo*lo*edge*.35;

@@ -15,7 +15,7 @@ import { kitFor, type Enter, type Kit } from './kits';
 import { cast, type Main } from './mainline';
 import { apply, back, chain, STILL, type Cam } from './track';
 import { forgetInk, measure, setFont, wordsOf, written, type Measured } from './typeset';
-import { lifting } from './grid';
+import { each, lifting, looksAt, type Box } from './grid';
 import type { Line, Look, Song } from './types';
 
 /** A letter on the sheet: where it was drawn, and its ink there. */
@@ -231,13 +231,12 @@ export class Stage {
       if (cut) { this.tilt = 0; this.looks = 0; } else if (this.eyes.found.length) this.looks = 0;
       else { this.looks++; this.tilt = this.looks > 2 && this.looks % 2 ? (this.looks % 4 === 1 ? 1 : -1) : 0; }
       const tall = Math.max(16, Math.round((256 * this.vh) / this.vw)), tilt = this.tilt;
-      const small = tilt ? Promise.resolve(onItsSide(v, 256, tall, tilt)) : this.lit(v, 256, tall, 'low');
-      const look = small.then((b) => this.faces!.find(b)).then((f) => (tilt && f ? f.map((b) => upright(b, 256, tall, tilt)).filter((b) => b.h > 0.12) : f)).then((f) => { if (f && !this.dead && this.cutFrame <= id) this.eyes.faces(f, performance.now() / 1000, cut); }).catch(() => {});
+      const look = (tilt ? this.faces.find(onItsSide(v, 256, tall, tilt)).then((f) => f && f.map((b) => upright(b, 256, tall, tilt)).filter((b) => b.h > 0.12)) : this.facesIn(v, cut)).then((f) => { if (f && !this.dead && this.cutFrame <= id) this.eyes.faces(f, performance.now() / 1000, cut); }).catch(() => {});
       if (cut) faces = Promise.race([look, new Promise((done) => setTimeout(done, 45))]);
     }
     // A slow machine shows the newest frame with the last outline it has.
     if (this.matte!.inFlight >= 3 || this.matte!.took > 70) { this.shown = index; this.shownFrame = id; if (this.matte!.inFlight >= 3) return; }
-    void this.lit(v, 256, 144, 'medium').then((b) => this.matte?.find(b)).then(async (m) => {
+    void this.seen(v, this.matte!, this.looksFor(cut), 'medium').then(async (m) => {
       if (faces) await faces;
       if (this.dead) { m?.close(); return; }
       if (m && slot.id === id && this.eyes.mask(m, performance.now() / 1000, slot.shot)) {
@@ -252,13 +251,33 @@ export class Stage {
     }).catch(() => { if (slot.id === id && id > this.shownFrame) { this.shown = index; this.shownFrame = id; } });
   }
 
-  /** The frame, small, for the finders of people and faces: a dark one is lit for them. */
-  private lit(v: HTMLVideoElement, w: number, h: number, q: 'low' | 'medium'): Promise<ImageBitmap> {
-    const k = lifting(this.eyes.light.data);
-    if (k < 1.15) return createImageBitmap(v, { resizeWidth: w, resizeHeight: h, resizeQuality: q });
-    const c = new OffscreenCanvas(w, h), x = c.getContext('2d')!;
-    x.imageSmoothingQuality = q; x.filter = `brightness(${k.toFixed(2)})`; x.drawImage(v, 0, 0, w, h);
-    return Promise.resolve(c.transferToImageBitmap());
+  /** From where to where the words on the stage reach across the picture, 0..1. */
+  private reach: [number, number] | null = null;
+  private turns = 0;
+  /** What the finder of people looks at in this frame: of a wide film, the part with the words in it, and every fourth time the rest. A new shot is looked at whole. */
+  private looksFor(cut: boolean): Box[] {
+    const parts = looksAt(this.vw / this.vh, this.eyes.bars), n = this.turns++;
+    if (cut || parts.length < 2) return parts;
+    const { w, y, h } = parts[0], [a, b] = this.reach ?? [0, 1];
+    if (b - a > w * 0.96) return [parts[n % 2]];
+    const x = clamp((a + b) / 2 - w / 2, 0, 1 - w);
+    return [n % 4 === 3 ? parts[x > (1 - w) / 2 ? 0 : 1] : { x, y, w, h }];
+  }
+  /** The frame shown to one of the finders, small, part by part. A dark one is lit for them, and coloured light paled: they learnt from photographs. */
+  private seen<T>(v: HTMLVideoElement, finder: Looker<T>, parts: Box[], q: 'low' | 'medium'): Promise<T | null> {
+    const c = new OffscreenCanvas(256, 144 * parts.length), x = c.getContext('2d')!, k = lifting(this.eyes.light.data);
+    x.imageSmoothingQuality = q; x.filter = `saturate(0.4)${k > 1.1 ? ` brightness(${k.toFixed(2)})` : ''}`;
+    parts.forEach((p, i) => x.drawImage(v, p.x * this.vw, p.y * this.vh, p.w * this.vw, p.h * this.vh, 0, i * 144, 256, 144));
+    return finder.find(c.transferToImageBitmap(), parts);
+  }
+  /** Faces, one part of a wide film at a time: those found in the other the time before are still there. */
+  private halves: Box[][] = [[], []];
+  private async facesIn(v: HTMLVideoElement, cut: boolean): Promise<Box[] | null> {
+    const parts = looksAt(this.vw / this.vh, this.eyes.bars), one = !cut && parts.length > 1 ? this.turns % 2 : -1;
+    const f = await this.seen(v, this.faces!, one < 0 ? parts : [parts[one]], 'low');
+    if (!f || parts.length < 2) return f;
+    if (one >= 0) this.halves[one] = f; else this.halves = parts.map((p) => f.filter((b) => Math.abs(b.x + b.w / 2 - p.x - p.w / 2) < p.w / 2));
+    return each(this.halves.flat());
   }
 
   /** The song's time: that of the frame on the stage, so that the words move with the film and not over it. */
@@ -517,6 +536,8 @@ export class Stage {
       if (t < s.ended - 0.05) s.ended = Infinity;
     }
     const live = [...this.scenes.values()].filter((s) => t >= s.card.in && t < s.ended);
+    const spans = live.filter((s) => s.set).map((s) => { const [x, , w] = this.inPicture(s.box.x, 0, s.box.w, 0); return [x, x + w]; });
+    this.reach = spans.length ? [clamp(Math.min(...spans.map((b) => b[0]))), clamp(Math.max(...spans.map((b) => b[1])))] : null;
     let depth = 0;
     for (const s of live) {
       if (!s.set) { if (slot.shot === this.shot || t > s.card.in + 0.2) this.place(s, slot); else continue; } else this.keep(s, slot, t, dt, freshCut);
@@ -544,7 +565,8 @@ export class Stage {
     const outline = slot.hasMask ? slot.mask : this.outlineOf === slot.shot ? this.outline : null;
     if (depth + this.lift > 0.004 && outline) {
       const cur = this.t.matte[this.flip], prev = this.t.matte[1 - this.flip];
-      g.to(cur).use('matte').t('mask', 0, outline).t('vid', 1, slot.tex).t('prev', 2, prev.tex).f('px', 1 / 256, 1 / 144).f('carry', now - this.eyes.cutAt < 0.12 || now - this.outlined > 0.1 ? 0 : 0.25).f('crop', ...crop).draw();
+      const to = g.to(cur).use('matte'); (slot.shot === this.shot ? this.eyes.whole() : [0, 1, 2, 3].map(() => [0, 0, 0, 0])).forEach((f, i) => to.f(`face[${i}]`, ...f));
+      to.t('mask', 0, outline).t('vid', 1, slot.tex).t('prev', 2, prev.tex).f('px', 1 / 256, 1 / 144).f('carry', now - this.eyes.cutAt < 0.12 || now - this.outlined > 0.1 ? 0 : 0.25).f('crop', ...crop).draw();
       this.flip = 1 - this.flip; this.outlined = now;
     }
     // Words.

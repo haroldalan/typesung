@@ -72,5 +72,22 @@ export function anotherShot(diff: number, was: number, same: number, sure: numbe
 export function lifting(light: Float32Array): number {
   // Black bars say nothing of the picture, and a lamp in it little.
   const lit = Array.from(light).filter((l) => l > 0.012).sort((a, b) => a - b);
-  return lit.length < light.length * 0.1 ? 1 : Math.max(1, Math.min(3.5, 0.5 / lit[Math.floor(lit.length * 0.8)]));
+  return lit.length < light.length * 0.1 ? 1 : Math.max(1, Math.min(2.4, 0.38 / lit[Math.floor(lit.length * 0.8)]));
+}
+
+/** The parts of a film the finders look at, one after the other. They know pictures of 16 by 9: a wider film is not squeezed into one
+ *  but seen in two, its left and its right, and its black `bars` not at all. `shape`: width by height, bars and all. */
+export function looksAt(shape: number, bars: number): Box[] {
+  const h = 1 - 2 * bars, w = (16 / 9) * (h / shape);
+  return w < 0.94 && w > 0.5 ? [{ x: 0, y: bars, w, h }, { x: 1 - w, y: bars, w, h }] : [{ x: 0, y: bars, w: 1, h }];
+}
+
+/** The same face, found in both: once, as the larger of the two. */
+export function each(faces: Box[]): Box[] {
+  const out: Box[] = [];
+  for (const f of [...faces].sort((a, b) => b.w * b.h - a.w * a.h)) {
+    const x = f.x + f.w / 2, y = f.y + f.h / 2;
+    if (!out.some((o) => x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h)) out.push(f);
+  }
+  return out;
 }

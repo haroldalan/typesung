@@ -1,10 +1,11 @@
 // Finds the faces in a frame. A hidden frame of its own, beside the one that finds people: the two
 // models' WebAssembly can't share a page. No picture leaves the computer.
-// In: { id, bitmap } (a small copy of a video frame). Out: { id, faces } (boxes, 0..1 of the picture, y down).
+// In: { id, bitmap, parts } (small copies of parts of a video frame, one below the other, and which parts they are). Out: { id, faces } (boxes, 0..1 of the picture, y down).
 declare const FaceDetection: any;
 
 let port: MessagePort | null = null;
-let current = -1;
+let part = { x: 0, y: 0, w: 1, h: 1 };
+let faces: { x: number; y: number; w: number; h: number }[] = [];
 let busy = false;
 const canvas = document.createElement('canvas');
 const ctx = canvas.getContext('2d')!;
@@ -13,18 +14,20 @@ const finder = new FaceDetection({ locateFile: (f: string) => chrome.runtime.get
 // The full-range model: a music video's faces are as often across the room as close up.
 finder.setOptions({ model: 'full', selfieMode: false, minDetectionConfidence: 0.5 });
 finder.onResults((r: any) => {
-  const faces = (r.detections ?? []).map(({ boundingBox: b }: any) => ({ x: b.xCenter - b.width / 2, y: b.yCenter - b.height / 2, w: b.width, h: b.height }));
-  port?.postMessage({ id: current, faces });
+  faces.push(...(r.detections ?? []).map(({ boundingBox: b }: any) => ({ x: part.x + (b.xCenter - b.width / 2) * part.w, y: part.y + (b.yCenter - b.height / 2) * part.h, w: b.width * part.w, h: b.height * part.h })));
 });
 
-async function run(m: { id: number; bitmap: ImageBitmap }) {
+async function run(m: { id: number; bitmap: ImageBitmap; parts: (typeof part)[] }) {
   if (busy) { m.bitmap.close(); port!.postMessage({ id: m.id, skipped: true }); return; }
   busy = true;
-  current = m.id;
-  if (canvas.width !== m.bitmap.width || canvas.height !== m.bitmap.height) { canvas.width = m.bitmap.width; canvas.height = m.bitmap.height; }
-  ctx.drawImage(m.bitmap, 0, 0);
+  faces = [];
+  const w = m.bitmap.width, h = Math.round(m.bitmap.height / m.parts.length);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  try {
+    for (let i = 0; i < m.parts.length; i++) { part = m.parts[i]; ctx.drawImage(m.bitmap, 0, -i * h); await finder.send({ image: canvas }); }
+    port!.postMessage({ id: m.id, faces });
+  } catch (e) { port!.postMessage({ id: m.id, error: String(e) }); }
   m.bitmap.close();
-  try { await finder.send({ image: canvas }); } catch (e) { port!.postMessage({ id: m.id, error: String(e) }); }
   busy = false;
 }
 

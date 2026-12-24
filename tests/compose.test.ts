@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compose, inkOf, onFace, stack, type Rect, type Shot, type Type, type Want } from '../src/stage/compose';
-import { alike, anotherShot, dropped, grid, headsOf, lifting, type Grid } from '../src/stage/grid';
+import { alike, anotherShot, dropped, each, grid, headsOf, lifting, looksAt, type Grid } from '../src/stage/grid';
 
 const W = 1600, H = 900;
 const word = (n: number, o: Partial<Type> = {}): Type => ({ left: 0, right: n * 0.5, up: 1, down: 0, n, light: false, key: false, rel: 1, space: 0.25, ...o });
@@ -83,5 +83,17 @@ describe('another shot', () => {
 describe('lighting a dark picture', () => {
   const even = (l: number, bars = 0) => Float32Array.from({ length: 576 }, (_, i) => (i < bars ? 0 : l));
   it('leaves a bright one, and a black one, as it is', () => { expect(lifting(even(0.6))).toBe(1); expect(lifting(even(0))).toBe(1); });
-  it('makes a dark one brighter, within reason, whatever bars it has', () => { expect(lifting(even(0.2))).toBeCloseTo(2.5); expect(lifting(even(0.2, 200))).toBeCloseTo(2.5); expect(lifting(even(0.03))).toBe(3.5); });
+  it('makes a dark one brighter, within reason, whatever bars it has', () => { expect(lifting(even(0.2))).toBeCloseTo(1.9); expect(lifting(even(0.2, 200))).toBeCloseTo(1.9); expect(lifting(even(0.03))).toBe(2.4); });
+});
+
+describe('what the finders of people are shown', () => {
+  it('is a film of their own shape, whole', () => { expect(looksAt(16 / 9, 0)).toEqual([{ x: 0, y: 0, w: 1, h: 1 }]); });
+  it('is a wider one in two parts, unsqueezed, that reach both ends and leave its bars out', () => {
+    for (const [shape, bars] of [[2.39, 0], [16 / 9, 0.128]]) {
+      const [a, b] = looksAt(shape, bars);
+      expect(a.x).toBe(0); expect(b.x + b.w).toBeCloseTo(1); expect(a.w).toBeGreaterThan(b.x); expect(a.y).toBe(bars);
+      expect((a.w * shape) / a.h).toBeCloseTo(16 / 9);
+    }
+  });
+  it('counts a face seen in both once', () => { expect(each([{ x: 0.4, y: 0.2, w: 0.1, h: 0.2 }, { x: 0.41, y: 0.2, w: 0.11, h: 0.21 }, { x: 0.7, y: 0.2, w: 0.1, h: 0.2 }])).toHaveLength(2); });
 });

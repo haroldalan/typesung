@@ -92,6 +92,12 @@ export class Eyes {
     return true;
   }
 
+  /** Where the outline has to be whole: faces that belong to somebody in it. Middle and half the size, 0..1, y up. */
+  whole(): [number, number, number, number][] {
+    const sure = this.found.filter((f) => f.h > 0.05 && over(this.person, f.x - f.w * 0.3, f.y, f.w * 1.6, f.h * 2) > 0.25).sort((a, b) => b.h - a.h).slice(0, 4);
+    return Array.from({ length: 4 }, (_, i) => { const f = sure[i]; return f ? [f.x + f.w / 2, 1 - f.y - f.h * 0.42, f.w * 0.5, f.h * 0.66] : [0, 0, 0, 0]; });
+  }
+
   /** The faces in the frame. A face missed for a moment, turned away or behind a hand, is still there. */
   faces(found: Face[], now: number, cut: boolean) {
     this.looking = true;
