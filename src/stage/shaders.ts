@@ -33,9 +33,14 @@ void main(){
   float k = exp(-dot(c,c)*46.) * exp(-float(x*x+y*y)*.16); sum += m*k; w += k; }
  float m = smoothstep(.42,.80, sum/max(w,1e-4));
  // An outline with a hole in it, where a face is known to be, is closed there.
- for(int i=0;i<4;i++) if(face[i].z>0.) m = max(m, 1.-smoothstep(.72,1.,length((u-face[i].xy)/face[i].zw)));
+ // (x: what stands in front of the letters. y: the outline as it was found, for the light, where a disc would show.)
+ float full = m;
+ for(int i=0;i<4;i++) if(face[i].z>0.){ float in_ = 1.-smoothstep(.8,1.,length((u-face[i].xy)/face[i].zw)); if(in_<=0.) continue;
+  // A hole has the person round it on nearly every side; the wall beside a cheek has not.
+  float round_=0.; for(int k=0;k<12;k++){ float a=float(k)*.5236; vec2 q=u+vec2(cos(a),sin(a))*face[i].zw*(k%2==0?.42:.8); round_ += smoothstep(.3,.6,texture(mask, vec2(q.x,1.-q.y)).a); }
+  full = max(full, in_*smoothstep(.5,.68,round_/12.)); }
  // A little of the last outline stills the edge; where somebody has moved, it would be their ghost.
- float was = texture(prev,uv).r; o = vec4(mix(m, was, carry*(1.-smoothstep(.12,.4,abs(was-m))))); }`;
+ vec2 now = vec2(full, m), was = texture(prev,uv).rg; o = vec4(mix(now, was, carry*(1.-smoothstep(.12,.4,abs(was-now)))), 0., 1.); }`;
 
 /** Letters, many at a time. Positions in stage pixels, y down. */
 export const WORD_VS = `in vec2 a; uniform vec2 stage;
@@ -114,9 +119,9 @@ void main(){
  float low = mix(1., mix(1.-dim, 1.+dim*.3, dark), max(.5, sh*(.75+.25*sh)));
  vec3 bg = v*expose*low;
  // People stay in their own light, and come into it and out of it gently.
- float who = depth+lift>0. ? texture(matte, uv).r*inside : 0.;
- vec3 lone = plain*mix(expose,1.,.75)*mix(low, 1., lift);
- bg = mix(bg, lone, who);
+ vec2 who = depth+lift>0. ? texture(matte, uv).rg*inside : vec2(0.);
+ vec3 lone = plain*mix(expose,1.,.75)*mix(low, 1., lift*.7);
+ bg = mix(bg, lone, who.y);
  if(coverOn>.001){ // the sleeve itself, standing in that light
   vec2 q=(uv-cover.xy)/cover.zw; vec2 r=max(abs(q-.5)-.5,0.)*cover.zw*vec2(aspect,1.); float d=length(r);
   vec2 sq=(uv-cover.xy+vec2(0.,cover.w*.05))/cover.zw; float sd=length(max(abs(sq-.5)-.46,0.)*cover.zw*vec2(aspect,1.));
@@ -127,7 +132,7 @@ void main(){
    vec2 e=min(q,1.-q)*cover.zw*vec2(aspect,1.); float rim=smoothstep(.0035,0.,min(e.x,e.y));
    bg=mix(bg, cv*(.97+.13*gl)+.03*gl+rim*.10, coverOn); }
  }
- float m = who*depth;
+ float m = who.x*depth;
  float r = depth>0. ? texture(rough, maskCrop.xy+uv*maskCrop.zw+vec2(-.008,.012)).a*depth*inside : 0.;
  vec4 b = word(back, uv, softness.x), f = word(front, uv, softness.y), g = texture(glow, uv);
  vec2 on = step(pic.xy,uv)*step(uv,pic.xy+pic.zw); b *= on.x*on.y; f *= on.x*on.y; g *= on.x*on.y;
@@ -147,6 +152,7 @@ void main(){
  c += halo*(1.-b.a*.6)*(.35+.65*(1.-c));
  vec3 person = lone;
  person += halo*.22*(1.-smoothstep(.55,1.,r)) + g.rgb*.05*(1.-smoothstep(.35,1.,r));
+ person = mix(bg, person, who.y); // where only the letters are held off, the wall behind them is seen as it is
  c = mix(c, person, m);
  c = c*(1.-f.a)+fw;
  o = vec4(c,1.); }`;

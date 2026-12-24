@@ -7,7 +7,7 @@ import { Eyes, type Face } from './eyes';
 import { Looker } from './matte';
 import { cards, LEAD, type Card } from './cards';
 import { drift, enter, leave, leaving, REST, type Part as Place, type Pose } from './choreo';
-import { compose, inkOf, judge, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Type, type Want } from './compose';
+import { amiss, compose, inkOf, judge, remedy, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Standing, type Type, type Want } from './compose';
 import { direct, seeded, units } from './director';
 import { VOICES, type VoiceName } from './fonts';
 import { dimmed, mix, reads, type Ink, type Place as Under, type RGB } from './ink';
@@ -31,7 +31,7 @@ interface Scene {
   /** Seconds it has stood in the way, or been hidden. */ bad: number; dip: number; moves: number;
   /** Seconds it has been hard to read; the ink it had before, and when it changed. */ hard: number; inkWas: Ink | null; turned: number;
   /** Song time it was cut short at. */ ended: number;
-  /** Share of it that lay on somebody when it was set. */ stood: number;
+  /** Share of it that lay on somebody when it was set. */ stood: number; /** Has come to the front of somebody in this shot, and stays there. */ stepped: boolean;
   hitAt: number; hit: boolean;
 }
 interface Slot { tex: WebGLTexture; id: number; mask: WebGLTexture; hasMask: boolean; /** Film time, s. */ time: number; at: number; cam: Cam; step: Cam; shot: number }
@@ -327,7 +327,7 @@ export class Stage {
     gl.generateMipmap(gl.TEXTURE_2D);
     const bone: Ink = { main: [1, 1, 1], quiet: [1, 1, 1], dark: false, paint: 'bone' };
     const key = card.words.find((w) => w.key) ?? card.words[0];
-    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hard: 0, inkWas: null, turned: 0, ended: Infinity, stood: 0, hitAt: key.start - LEAD, hit: false };
+    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hard: 0, inkWas: null, turned: 0, ended: Infinity, stood: 0, stepped: false, hitAt: key.start - LEAD, hit: false };
   }
 
   /** Stage box to picture box, both 0..1, y down. */
@@ -355,7 +355,7 @@ export class Stage {
     s.set = set; s.behind = set.behind; s.depth = set.behind ? 1 : 0; s.shot = slot.shot; s.undo = back(slot.cam); s.bad = 0; if (again) s.moves++;
     const boxes = set.puts.map((p, i) => inkOf(want.words[i], p)), x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
     s.box = { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
-    s.stood = onBody(this.look_(), boxes);
+    s.stood = onBody(this.look_(), boxes); s.stepped = false;
     this.lastSet = { x: x + s.box.w / 2, y: y + s.box.h / 2, shot: slot.shot };
     this.placeSmall(s, want);
     this.paint(s);
@@ -408,20 +408,23 @@ export class Stage {
     if (slot.shot !== s.shot) { s.shot = slot.shot; s.undo = STILL; }
     if (this.film) {
       const at = this.carry(s, slot), puts = s.set!.puts.map((p) => { const [x, y] = at(p.x, p.y); return { x, y, k: p.k }; });
-      const j = judge(view, want, puts, { front: !s.behind }), boxes = puts.map((p, i) => inkOf(want.words[i], p)), face = s.behind ? 0 : onFace(view, boxes);
-      this.stats.face = Math.round(face * 100);
-      // Somebody has walked into words that stood free: the words let them by in front.
-      const body = s.behind ? 0 : onBody(view, boxes);
+      const j = judge(view, want, puts, { front: !s.behind }), boxes = puts.map((p, i) => inkOf(want.words[i], p)), face = onFace(view, boxes), head = onHead(view, boxes), foot = s.set!.how === 'foot';
+      this.stats.face = Math.round((s.behind ? 0 : face) * 100);
+      const body = onBody(view, boxes);
       // After a cut they stand on whoever is there now by chance, not by choice.
-      if (cut) s.stood = Math.min(body, 0.08);
-      if (!s.behind && want.mayHide && s.set!.how !== 'foot' && (face > 0.02 || onHead(view, boxes) > 0.15 || body > s.stood + 0.05) && judge(view, want, puts).behind) { s.behind = true; s.bad = 0; }
+      if (cut) { s.stood = Math.min(body, 0.08); s.stepped = false; }
+      // Somebody has walked into words that stood free: the words let them by in front.
+      if (!s.behind && want.mayHide && !foot && (face > 0.02 || head > 0.15 || (!s.stepped && body > s.stood + 0.05)) && judge(view, want, puts).behind) { s.behind = true; s.bad = 0; }
       // In a new shot it is set anew for less than it is within one, and there with less patience once than twice.
       const fresh = cut || this.last - this.cutShown < 0.2;
-      const bad = s.behind ? !want.mayHide || j.lost > (fresh ? 0.24 : 0.3) || j.worst > (fresh ? 0.36 : 0.46) : face > (fresh ? 0.03 : 0.08) || body > s.stood + (fresh ? 0.12 : 0.3) || (cut && s.set!.how !== 'foot' && onHead(view, boxes) > 0.15);
+      const st: Standing = { behind: s.behind, mayHide: want.mayHide, lost: j.lost, worst: j.worst, face, head, body, stood: s.stood, near: onFace(view, boxes, 0.6) > 0.01 };
+      const bad = amiss(st, fresh) || (cut && !s.behind && !foot && head > 0.15);
       s.bad = bad ? s.bad + dt : Math.max(0, s.bad - dt * 2);
-      if (bad && ((fresh && left > 0.2) || (s.bad > 0.2 + s.moves * 0.6 && left > (face > 0.08 ? 0.4 : 0.6) && s.moves < 3))) {
-        if (fresh) this.place(s, slot, true);
-        else if (!s.dip) s.dip = this.last;
+      if (bad && fresh && left > 0.2) this.place(s, slot, true);
+      else if (bad && !fresh) {
+        const does = remedy(st, s.bad, s.moves, left, s.stepped);
+        if (does === 'front') { s.behind = false; s.stepped = true; s.stood = body; s.bad = 0; }
+        else if (does === 'move' && !s.dip) s.dip = this.last;
       }
       // The camera may turn from a bright sky to a dark street, and leave dark letters on it.
       const lost = !reads(s.ink, this.under(s, slot));
@@ -444,9 +447,12 @@ export class Stage {
     if (!this.film || this.calm || slot.shot !== s.shot) return (x, y) => [x, y];
     const f = this.frame(false), P = f.h, X = f.x + f.w / 2, Y = f.y + f.h / 2, m = chain(s.undo, part === 1 ? slot.cam : chain(slot.cam, { x: -slot.step.x * (1 - part), y: -slot.step.y * (1 - part), s: 1, r: 0 }));
     const [u, v] = apply(m, (cx - X) / P, (cy - Y) / P), dx = u * P + X - cx, dy = v * P + Y - cy, bare = this.frame('words');
-    const held = (d: number, room: number) => { const r = Math.max(this.H * 0.05, room); return r * Math.tanh(d / r); };
-    const hx = held(dx, dx > 0 ? bare.x + bare.w - b.x - b.w + b.w * 0.12 : b.x - bare.x + b.w * 0.12), hy = held(dy, dy > 0 ? bare.y + bare.h - b.y - b.h : b.y - bare.y);
-    const z = Math.exp(0.42 * Math.tanh(Math.log(m.s) / 0.42)), r = 0.16 * Math.tanh(m.r / 0.16), c = Math.cos(r) * z, n = Math.sin(r) * z;
+    // No nearer to the camera than it still fits, and never out over the edge of the picture; it grows a little while it stands, too.
+    const z = Math.min(Math.exp(0.42 * Math.tanh(Math.log(m.s) / 0.42)), Math.max(1, (bare.w * 0.94) / b.w)), r = 0.16 * Math.tanh(m.r / 0.16), c = Math.cos(r) * z, n = Math.sin(r) * z;
+    const w = (b.w / 2) * z * 1.04 + this.W * 0.01, h = (b.h / 2) * z * 1.04;
+    // Easy at first, then ever stiffer towards the edge; what grows beside the edge is pushed in by it.
+    const held = (d: number, less: number, more: number) => { const room = Math.max(this.H * 0.012, d > 0 ? more : less); return less + more < 0 ? (more - less) / 2 : Math.max(-less, Math.min(more, room * Math.tanh(d / room))); };
+    const hx = held(dx, cx - w - bare.x, bare.x + bare.w - cx - w), hy = held(dy, cy - h - bare.y, bare.y + bare.h - cy - h);
     return (x, y) => [cx + hx + c * (x - cx) - n * (y - cy), cy + hy + n * (x - cx) + c * (y - cy)];
   }
 

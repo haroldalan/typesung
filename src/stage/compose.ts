@@ -146,6 +146,24 @@ export function judge(s: Shot, a: Want, puts: Put[], opts: { front?: boolean; fa
   return { score, behind, lost, worst };
 }
 
+export interface Standing {
+  behind: boolean; /** The outline may be trusted to hide them. */ mayHide: boolean;
+  /** Shares of the words: hidden; of the one hidden most; on a face; on a head; on a body, now and when they were set. */
+  lost: number; worst: number; face: number; head: number; body: number; stood: number; /** A face is close by. */ near: boolean;
+}
+/** Words that stood well when they were set, and no longer do. `fresh`: the shot has only just begun, and they may still be set anew for little. */
+export function amiss(s: Standing, fresh: boolean): boolean {
+  if (s.behind) return s.lost > (fresh ? 0.24 : 0.3) || s.worst > (fresh ? 0.36 : 0.46) || (!s.mayHide && (s.face > (fresh ? 0.03 : 0.08) || (fresh && s.head > 0.15)));
+  return s.face > (fresh ? 0.03 : 0.08) || s.body > s.stood + (fresh ? 0.12 : 0.3);
+}
+/** What is done about it within a shot, after so many seconds of it. A line that jumps is worse than a word hidden for a moment by somebody passing:
+ *  it waits; then steps in front of them, once, if it is not a face it would cover; and moves only if that can't be done. */
+export function remedy(s: Standing, bad: number, moves: number, left: number, stepped: boolean): 'stay' | 'front' | 'move' {
+  const face = s.face > 0.08 && !(s.behind && s.mayHide), grave = face || s.lost > 0.45;
+  if (s.behind && !stepped && !s.near && s.head < 0.1) return bad > 0.35 && left > 0.5 ? 'front' : 'stay';
+  return bad > (grave ? 0.2 : 0.5) + moves * 0.6 && left > (face ? 0.4 : grave ? 0.8 : 1.1) && moves < 3 ? 'move' : 'stay';
+}
+
 /** The free stretches of the frame, left to right: columns nobody stands in, px. */
 export function gaps(s: Shot, f: Rect): { from: number; to: number; leftOf: boolean; rightOf: boolean }[] {
   const N = 48, taken: boolean[] = [];

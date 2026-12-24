@@ -87,15 +87,15 @@ export class Eyes {
     this.people = n / (PW * PH);
     this.sure = n < 1 ? 0 : Math.max(0, 1 - mid / Math.max(1, n) * 0.9);
     // A face as large as that is somebody's: an outline without them can hide nothing.
-    this.missed = this.found.some((f) => f.h > 0.18 && over(this.person, f.x, f.y, f.w, f.h) < 0.4);
+    this.missed = this.found.some((f) => f.h > 0.18 && (over(this.person, f.x, f.y, f.w, f.h) < 0.4 || (f.y > 0.12 && over(this.person, f.x + f.w * 0.15, f.y - f.h * 0.25, f.w * 0.7, f.h * 0.3) < 0.3)));
     this.heads();
     return true;
   }
 
-  /** Where the outline has to be whole: faces that belong to somebody in it. Middle and half the size, 0..1, y up. */
+  /** Where the outline has a hole: faces of somebody in it that it doesn't cover. Middle and half the size, 0..1, y up. */
   whole(): [number, number, number, number][] {
-    const sure = this.found.filter((f) => f.h > 0.05 && over(this.person, f.x - f.w * 0.3, f.y, f.w * 1.6, f.h * 2) > 0.25).sort((a, b) => b.h - a.h).slice(0, 4);
-    return Array.from({ length: 4 }, (_, i) => { const f = sure[i]; return f ? [f.x + f.w / 2, 1 - f.y - f.h * 0.42, f.w * 0.5, f.h * 0.66] : [0, 0, 0, 0]; });
+    const sure = this.found.filter((f) => f.h > 0.05 && over(this.person, f.x - f.w * 0.3, f.y, f.w * 1.6, f.h * 2) > 0.25 && over(this.person, f.x, f.y, f.w, f.h) < 0.85).sort((a, b) => b.h - a.h).slice(0, 4);
+    return Array.from({ length: 4 }, (_, i) => { const f = sure[i]; return f ? [f.x + f.w / 2, 1 - f.y - f.h * 0.38, f.w * 0.52, f.h * 0.75] : [0, 0, 0, 0]; });
   }
 
   /** The faces in the frame. A face missed for a moment, turned away or behind a hand, is still there. */

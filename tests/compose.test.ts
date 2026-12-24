@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compose, inkOf, onFace, stack, type Rect, type Shot, type Type, type Want } from '../src/stage/compose';
+import { amiss, compose, inkOf, onFace, remedy, stack, type Rect, type Shot, type Standing, type Type, type Want } from '../src/stage/compose';
 import { alike, anotherShot, dropped, each, grid, headsOf, lifting, looksAt, type Grid } from '../src/stage/grid';
 
 const W = 1600, H = 900;
@@ -96,4 +96,13 @@ describe('what the finders of people are shown', () => {
     }
   });
   it('counts a face seen in both once', () => { expect(each([{ x: 0.4, y: 0.2, w: 0.1, h: 0.2 }, { x: 0.41, y: 0.2, w: 0.11, h: 0.21 }, { x: 0.7, y: 0.2, w: 0.1, h: 0.2 }])).toHaveLength(2); });
+});
+
+describe('a line within a shot', () => {
+  const fine: Standing = { behind: true, mayHide: true, lost: 0, worst: 0, face: 0, head: 0, body: 0, stood: 0, near: false };
+  it('is left alone when nothing hides it, whatever becomes of the outline', () => { expect(amiss({ ...fine, mayHide: false }, false)).toBe(false); });
+  it('waits for somebody who only passes', () => { const s = { ...fine, worst: 0.8, lost: 0.15, near: true }; expect(amiss(s, false)).toBe(true); expect(remedy(s, 0.3, 0, 3, false)).toBe('stay'); });
+  it('steps in front of a body, once, before it moves', () => { const s = { ...fine, worst: 0.9, lost: 0.6, body: 0.6 }; expect(remedy(s, 0.4, 0, 3, false)).toBe('front'); expect(remedy(s, 0.4, 0, 3, true)).toBe('move'); });
+  it('never steps in front of a face, and leaves one soon', () => { const s = { ...fine, mayHide: false, worst: 0.9, lost: 0.6, face: 0.2, near: true }; expect(remedy(s, 0.25, 0, 1, false)).toBe('move'); });
+  it('does not move when it is about to go', () => { expect(remedy({ ...fine, lost: 0.6, near: true }, 2, 0, 0.6, false)).toBe('stay'); });
 });
