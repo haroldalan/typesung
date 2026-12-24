@@ -41,7 +41,7 @@ export const forgetInk = () => memo.clear();
 export const written = (text: string, voice: VoiceName) => { const how = VOICES[voice].letters; return how === 'upper' ? text.toLocaleUpperCase() : how === 'lower' ? text.toLocaleLowerCase().replace(/(^|[^\p{L}\p{N}\u2019'])i(?=$|[\u2019'?!,.)])/gu, '$1I') : text; };
 
 /** Words that carry no weight: a poster never shouts them. */
-const LIGHT = new Set('you we he she they a an and the of to in on at by for from with as is it its it\'s be am are was or but so that this than then if i i\'m i\'ll i\'ve you\'re you\'ll we\'re my your his her our me us him them do don\'t can will just when what how de la el los las un una y o que en del al mi tu te se lo le les et du des je ne pas ka ke ki ko se hai ga wa no ni o de to mo'.split(' '));
+const LIGHT = new Set('you we he she they a an and the of to in on at by for from with as is it its it\'s be am are was or but so that this than then if i i\'m i\'ll i\'ve you\'re you\'ll we\'re my your his her our me us him them do don\'t can will just when what how de la el los las un una y o que en del al mi tu te se lo le les et du des je ne pas ka ke ki ko se hai ga wa no ni o de to mo main mein tu tum hum ye yeh wo woh jo na bhi hi toh koi kya mera meri mere tera teri tere si sa hoon hain ho में मैं का की के को से है हैं हूँ हूं हो ने पर तो ही भी ना न जो ये यह वो वह तू तुम हम कि और सा सी इस उस मेरा मेरी मेरे तेरा तेरी तेरे என் நீ நான் ஒரு இந்த அந்த உன் 나 너 난 넌 내 네 그 이 저 は が を に の で と も へ'.split(' '));
 /** Sung sounds: ah-oh, ayy, na na, yeah. */
 const SOUND = /^(?:a+y*h*|o+h*|u+h+|e+h*|h[ae]*y+|h[ua]+h?|m+|hm+|y+e+a*h*|ya+h*|wo+a*h*|la+|na+|da+|do+|ba+|ooh+|아+|오+|우+|예+|야+)$/;
 export const light = (w: string) => {

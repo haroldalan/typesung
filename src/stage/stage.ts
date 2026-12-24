@@ -74,7 +74,7 @@ export class Stage {
   private field = 0; private slowFrames = 0; private tier = 0;
   private ro: ResizeObserver;
   private leaving = 0;
-  private cutFrame = 0; private seenCut = 0;
+  private cutFrame = 0; private seenCut = 0; private cutShown = 0;
   /** Where the camera has gone since the film last cut, and how many shots there have been. */
   private cam: Cam = STILL; private shot = 0;
   private lastSet: { x: number; y: number; shot: number } | null = null; private lastInk: Ink | null = null;
@@ -173,9 +173,9 @@ export class Stage {
     return [(1 - w) / 2, (1 - h) / 2, w, h];
   }
   /** Where the picture is on the stage, px; `bare`: without its own black bars. */
-  private frame(bare = true): Rect {
+  private frame(bare: boolean | 'words' = true): Rect {
     if (!this.film) return { x: 0, y: 0, w: this.W, h: this.H };
-    const c = this.crop(), x = (-c[0] / c[2]) * this.W, y = (-c[1] / c[3]) * this.H, w = this.W / c[2], h = this.H / c[3], b = bare ? this.eyes.bars : 0, s = bare ? this.eyes.sides : 0;
+    const c = this.crop(), x = (-c[0] / c[2]) * this.W, y = (-c[1] / c[3]) * this.H, w = this.W / c[2], h = this.H / c[3], b = bare === 'words' ? Math.max(this.eyes.bars, this.eyes.keepOut) : bare ? this.eyes.bars : 0, s = bare ? this.eyes.sides : 0;
     return { x: x + w * s, y: y + h * b, w: w * (1 - 2 * s), h: h * (1 - 2 * b) };
   }
 
@@ -298,7 +298,7 @@ export class Stage {
   private look_(): Shot { const e = this.eyes; return { person: e.person, faces: e.found, usual: e.usual, busy: (...b) => e.busy(...b), toPicture: this.inPicture }; }
 
   private wants(s: Scene): Want {
-    const { H, eyes } = this, { card, kit } = s, frame = this.frame(), scale = Math.min(1, (frame.w / frame.h) / 1.5), title = card.line < 0;
+    const { H, eyes } = this, { card, kit } = s, frame = this.frame('words'), scale = Math.min(1, (frame.w / frame.h) / 1.5), title = card.line < 0;
     return {
       W: this.W, H, frame, words: s.words.map((w) => w.type!), tall: (card.loud ? kit.tall : kit.mid) * H * (0.4 + 0.6 * scale), least: H * (card.loud ? 0.07 : 0.055) * scale,
       lead: kit.lead, hang: kit.hang, step: kit.step, loud: card.loud, known: card.repeats >= 4 && card.loud,
@@ -353,6 +353,8 @@ export class Stage {
 
   /** The card is up: what may still happen to it. On a cut it is set anew where it would hide a face or be hidden; within a shot, only for good reason. */
   private keep(s: Scene, slot: Slot, t: number, dt: number, cut: boolean) {
+    // The eyes see a frame or two ahead of the stage: what they know of the next shot must wait for its cut.
+    if (slot.shot !== this.shot) return;
     const want = this.wants(s), view = this.look_(), left = s.card.out - t;
     if (slot.shot !== s.shot) { s.shot = slot.shot; s.undo = STILL; }
     if (this.film) {
@@ -360,10 +362,10 @@ export class Stage {
       const j = judge(view, want, puts, { front: !s.behind }), boxes = puts.map((p, i) => inkOf(want.words[i], p)), face = s.behind ? 0 : onFace(view, boxes);
       this.stats.face = Math.round(face * 100);
       // In a new shot it is set anew for less than it is within one.
-      const fresh = cut || this.last - this.eyes.cutAt < 0.2;
-      const bad = s.behind ? !want.mayHide || j.lost > (fresh ? 0.24 : 0.34) || j.worst > (fresh ? 0.36 : 0.52) : face > (fresh ? 0.03 : 0.14);
+      const fresh = cut || this.last - this.cutShown < 0.2;
+      const bad = s.behind ? !want.mayHide || j.lost > (fresh ? 0.24 : 0.3) || j.worst > (fresh ? 0.36 : 0.46) : face > (fresh ? 0.03 : 0.08);
       s.bad = bad ? s.bad + dt : Math.max(0, s.bad - dt * 2);
-      if (bad && ((fresh && left > 0.2) || (s.bad > 0.3 && left > 0.6 && s.moves < 3))) {
+      if (bad && ((fresh && left > 0.2) || (s.bad > 0.2 && left > 0.5 && s.moves < 3))) {
         if (fresh) this.place(s, slot, true);
         else if (!s.dip) s.dip = this.last;
       }
@@ -379,7 +381,7 @@ export class Stage {
     const b = s.box, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     if (!this.film || this.calm || slot.shot !== s.shot) return (x, y) => [x, y];
     const f = this.frame(false), P = f.h, X = f.x + f.w / 2, Y = f.y + f.h / 2, m = chain(s.undo, part === 1 ? slot.cam : chain(slot.cam, { x: -slot.step.x * (1 - part), y: -slot.step.y * (1 - part), s: 1, r: 0 }));
-    const [u, v] = apply(m, (cx - X) / P, (cy - Y) / P), dx = u * P + X - cx, dy = v * P + Y - cy, bare = this.frame();
+    const [u, v] = apply(m, (cx - X) / P, (cy - Y) / P), dx = u * P + X - cx, dy = v * P + Y - cy, bare = this.frame('words');
     const held = (d: number, room: number) => { const r = Math.max(this.H * 0.05, room); return r * Math.tanh(d / r); };
     const hx = held(dx, dx > 0 ? bare.x + bare.w - b.x - b.w + b.w * 0.12 : b.x - bare.x + b.w * 0.12), hy = held(dy, dy > 0 ? bare.y + bare.h - b.y - b.h : b.y - bare.y);
     const z = Math.exp(0.42 * Math.tanh(Math.log(m.s) / 0.42)), r = 0.16 * Math.tanh(m.r / 0.16), c = Math.cos(r) * z, n = Math.sin(r) * z;
@@ -460,22 +462,22 @@ export class Stage {
     for (const c of soon) if (!this.scenes.has(c.id) && (!built || t >= c.in)) { this.scenes.set(c.id, this.build(c)); built = true; }
     const live = [...this.scenes.values()].filter((s) => t >= s.card.in);
     const freshCut = this.cutFrame > this.seenCut && this.shownFrame >= this.cutFrame;
-    if (freshCut) this.seenCut = this.cutFrame;
+    if (freshCut) { this.seenCut = this.cutFrame; this.cutShown = now; }
     let depth = 0;
     for (const s of live) {
-      if (!s.set) this.place(s, slot); else this.keep(s, slot, t, dt, freshCut);
+      if (!s.set) { if (slot.shot === this.shot || t > s.card.in + 0.2) this.place(s, slot); else continue; } else this.keep(s, slot, t, dt, freshCut);
       depth = Math.max(depth, s.depth);
       if (!s.hit && t >= s.hitAt) { s.hit = true; if (s.card.loud && this.o.look !== 'cinema' && !this.calm && t - s.hitAt < 0.2) { this.kick = 1; this.kickWay = -this.kickWay; } }
     }
-    const lead = live.filter((s) => t < s.card.out).pop() ?? live[live.length - 1] ?? null, on = !!lead && t < lead.card.out;
+    const lead = live.filter((s) => s.set && t < s.card.out).pop() ?? live.filter((s) => s.set).pop() ?? null, on = !!lead && t < lead.card.out;
     const lerp = (a: number, b: number, s: number) => a + (b - a) * Math.min(1, dt / s);
     this.expose = lerp(this.expose, film ? 1 : on ? 0.72 : 0.97, 0.45);
     if (lead) {
-      const { ink } = lead, cinema = this.o.look === 'cinema', f = this.eyes, at = this.inPicture(lead.box.x, lead.box.y, lead.box.w, lead.box.h);
-      this.lightHere = lerp(this.lightHere, film ? f.over(f.light, ...at) : 0.25, freshCut ? 0.001 : 0.3);
+      const { ink } = lead, cinema = this.o.look === 'cinema', f = this.eyes, seen = slot.shot === this.shot, at = this.inPicture(lead.box.x, lead.box.y, lead.box.w, lead.box.h);
+      if (seen) this.lightHere = lerp(this.lightHere, film ? f.over(f.light, ...at) : 0.25, freshCut ? 0.001 : 0.3);
       const to = ink.dark ? { lit: 0.25, skin: 0.25, air: 0.05, shine: 0 } : ink.paint === 'glow' ? { lit: 0.12, skin: 0.12, air: 0, shine: cinema ? 0.55 : 0.85 } : ink.paint === 'tint' ? { lit: 0.45, skin: 0.22, air: 0.05, shine: 0.2 } : { lit: 0.35, skin: 0.16, air: 0.05, shine: 0.1 };
       this.stuff = to; this.dark = ink.dark ? 1 : 0;
-      this.dim = lerp(this.dim, !on ? 0 : !film ? 0.14 : ink.dark ? 0.25 : Math.max(ink.paint === 'glow' ? 0.4 : 0, dimmed(ink, this.under(lead))) * (cinema ? 0.9 : 1), freshCut ? 0.001 : on ? 0.16 : 0.45);
+      if (seen || !on) this.dim = lerp(this.dim, !on ? 0 : !film ? 0.14 : ink.dark ? 0.25 : Math.max(ink.paint === 'glow' ? 0.4 : 0, dimmed(ink, this.under(lead))) * (cinema ? 0.9 : 1), freshCut ? 0.001 : on ? 0.16 : 0.45);
     } else this.dim = lerp(this.dim, 0, 0.3);
     this.kick *= Math.exp(-dt / 0.085);
     this.field = lerp(this.field, film ? 0 : 1, 0.6);
@@ -493,7 +495,7 @@ export class Stage {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     for (const [layer, target] of [['back', this.t.back], ['front', this.t.front]] as const) {
       g.to(target); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-      for (const s of live) this.drawScene(s, slot, t, layer);
+      for (const s of live) if (s.set) this.drawScene(s, slot, t, layer);
     }
     // The letters' light and shade come from both layers together.
     g.to(this.t.words[0]); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -504,14 +506,13 @@ export class Stage {
     const cover = this.coverCard(t, dt);
     const lights = this.eyes.light.data, mean = lights.reduce((a, b) => a + b, 0) / lights.length;
     this.gain += (clamp(0.42 / Math.max(0.08, mean), 0.8, 2.8) - this.gain) * Math.min(1, dt / 1);
-    const px1080 = this.H / 1080, blown = Math.max(0, (this.frame(false).h / Math.max(1, this.vh)) * 0.6 - 0.35), beat = this.calm ? 0 : this.ears.pulse, { lit, skin, air, shine } = this.stuff;
+    const f = this.frame(), px1080 = this.H / 1080, blown = Math.max(0, (this.frame(false).h / Math.max(1, this.vh)) * 0.6 - 0.35), beat = this.calm ? 0 : this.ears.pulse, { lit, skin, air, shine } = this.stuff;
     g.to(this.t.scene).use('scene').t('vid', 0, slot.tex).t('near', 1, this.t.up[1].tex).t('far', 2, this.t.up[4].tex).t('matte', 3, this.t.matte[1 - this.flip].tex).t('rough', 4, slot.mask).t('back', 5, this.t.back.tex).t('front', 6, this.t.front.tex).t('glow', 7, this.t.wordsUp[3].tex).t('shade', 8, this.t.wordsUp[4].tex)
       .f('crop', ...crop).f('maskCrop', ...maskCrop).f('expose', this.expose).f('dim', this.dim).f('dark', this.dark).f('depth', slot.hasMask ? depth : 0).f('field', this.field).f('time', (now % 3600) + this.weather).f('aspect', this.W / this.H).f('accent', ...this.eyes.hue).f('pulse', this.ears.pulse).f('level', this.ears.level)
       .f('px', 1 / this.W, 1 / this.H).f('softness', film ? blown + 0.75 * px1080 : 0, film ? blown + 0.3 * px1080 : 0).f('light', this.lightHere).f('lit', film ? lit : 0).f('skin', film ? skin : 0).f('air', film ? air : 0).f('shine', shine * (1 + beat * 0.5)).f('frame', this.shownFrame % 997)
-      .f('cover', ...cover.box).f('coverCrop', ...cover.crop).f('coverOn', cover.on).f('gain', this.gain).draw();
+      .f('pic', f.x / this.W, 1 - (f.y + f.h) / this.H, f.w / this.W, f.h / this.H).f('cover', ...cover.box).f('coverCrop', ...cover.crop).f('coverOn', cover.on).f('gain', this.gain).draw();
     this.blurChain(this.t.scene.tex, this.W, this.H, this.t.bloom, this.t.bloomUp, 0.35);
     const fade = this.leaving ? 1 - clamp((performance.now() - this.leaving) / 300) : clamp((performance.now() - this.born) / 900);
-    const f = this.frame();
     g.to(null, this.W, this.H).use('finish').t('scene', 0, this.t.scene.tex).t('bloom', 1, this.t.bloomUp[0].tex).t('raw', 2, slot.tex).f('crop', ...crop).f('time', now % 97).f('res', this.W, this.H).f('pulse', this.ears.pulse).f('grain', 1).f('own', this.field).f('fade', fade)
       .f('punch', 0.03 * this.kick, 0.0035 * this.kick * this.kickWay, 0.002 * this.kick).f('frame', f.x / this.W, 1 - (f.y + f.h) / this.H, f.w / this.W, f.h / this.H).draw();
 

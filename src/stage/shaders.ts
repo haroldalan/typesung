@@ -69,6 +69,7 @@ void main(){
 export const SCENE = `in vec2 uv; out vec4 o;
 uniform sampler2D vid; uniform sampler2D near; uniform sampler2D far; uniform sampler2D matte; uniform sampler2D rough; uniform sampler2D back; uniform sampler2D front; uniform sampler2D glow; uniform sampler2D shade;
 uniform vec4 crop; uniform vec4 maskCrop; uniform float expose; uniform float dim; uniform float depth; uniform float field; uniform float time; uniform float aspect; uniform vec3 accent; uniform float pulse; uniform float level; uniform vec4 cover; uniform float coverOn; uniform float gain; uniform vec4 coverCrop;
+uniform vec4 pic; // the picture on the stage, without its black bars: nothing is lit outside it
 uniform vec2 px; uniform vec2 softness; // how soft the letters are, behind and in front: px of the stage
 uniform float light; // the light around the words, mean, 0..1
 uniform float lit; uniform float skin; uniform float air; uniform float shine; uniform float dark; uniform float frame;
@@ -121,6 +122,7 @@ void main(){
  float m = depth>0. ? texture(matte, uv).r*depth*inside : 0.;
  float r = depth>0. ? texture(rough, maskCrop.xy+uv*maskCrop.zw+vec2(-.008,.012)).a*depth*inside : 0.;
  vec4 b = word(back, uv, softness.x), f = word(front, uv, softness.y), g = texture(glow, uv);
+ vec2 on = step(pic.xy,uv)*step(uv,pic.xy+pic.zw); b *= on.x*on.y; f *= on.x*on.y; g *= on.x*on.y;
  // What the scene does to anything in it: its light falls unevenly, and its grain and texture show through.
  float here = luma(wide), fall = clamp((here+.06)/(light+.06), .5, 1.55);
  float tooth = clamp((luma(v)+.04)/(luma(lo)+.04), .55, 1.5);

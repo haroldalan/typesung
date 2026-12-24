@@ -36,7 +36,7 @@ export function mix(p: Place, paint: Paint, duo: boolean, before: Ink | null): I
   }
   const under = dark ? p.light : p.light * (1 - MOST);
   let main: RGB | null = null;
-  for (let l = dark ? 0.4 : 0.54; dark ? l > 0.12 : l < 0.86; l += dark ? -0.02 : 0.02) { const c = hsl(own.h, dark ? 0.9 : 0.95, l); if (dark ? p.light - luma(c) > APART : luma(c) - under > APART * (p.light < 0.12 ? 0.55 : 0.8)) { main = c; break; } }
+  for (let l = dark ? 0.4 : 0.54; dark ? l > 0.12 : l < 0.86; l += dark ? -0.02 : 0.02) { const c = hsl(own.h, dark ? 0.9 : 0.95, l); if (dark ? p.light - luma(c) > APART : luma(c) - under > APART * (p.light < 0.12 ? 0.55 : p.light < 0.35 ? 0.8 : 1.05)) { main = c; break; } }
   if (!main) return { main: bone, quiet: bone, dark, paint: 'bone' };
   return { main, quiet: duo ? bone : main, dark, paint: 'tint' };
 }

@@ -25,7 +25,7 @@ export const glide = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.pow(2, -
 const soft = (x: number) => { const t = clamp(x); return t * t * (3 - 2 * t); };
 
 /** Seconds until a word stands still, its last letter too. */
-export const ARRIVE: Record<Enter, number> = { punch: 0.34, rise: 0.62, rush: 0.42, flash: 0.36, breathe: 1.1, develop: 0.9 };
+export const ARRIVE: Record<Enter, number> = { punch: 0.34, rise: 0.62, rush: 0.42, flash: 0.36, breathe: 0.86, develop: 0.6 };
 
 /** `s`: seconds since the word came in. */
 export function enter(how: Enter, p: Part, s: number): Pose {
@@ -56,11 +56,11 @@ export function enter(how: Enter, p: Part, s: number): Pose {
       break;
     }
     case 'breathe': {
-      const g = soft((s - k * Math.min(0.34, p.n * 0.04)) / 0.72);
+      const g = soft((s - k * Math.min(0.28, p.n * 0.032)) / 0.54);
       o.a = g; o.blur = p.tall * 0.11 * (1 - g); o.x = p.dx * 0.05 * (1 - g); o.y = p.tall * 0.06 * (1 - g);
       break;
     }
-    case 'develop': { const g = soft(s / 0.85); o.a = g; o.heat = 0.35 * Math.sin(g * Math.PI); o.blur = p.tall * 0.06 * (1 - g); o.z = 1.025 - 0.025 * g; o.x = p.dx * (o.z - 1); break; }
+    case 'develop': { const g = soft(s / 0.56); o.a = g; o.heat = 0.35 * Math.sin(g * Math.PI); o.blur = p.tall * 0.06 * (1 - g); o.z = 1.025 - 0.025 * g; o.x = p.dx * (o.z - 1); break; }
   }
   return o;
 }

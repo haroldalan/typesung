@@ -136,6 +136,7 @@ export class Eyes {
       }
       this.ref = next; this.refAt = now;
     }
+    this.lookedAt = now;
     if (this.seen % 3 === 0) this.findBars(d);
     this.camera = this.tracker.step(grey, (x, y) => over(this.person, x - 0.02, y - 0.03, 0.04, 0.06));
     // Another shot: much is different, or something is and nothing in it can be followed.
@@ -171,7 +172,11 @@ export class Eyes {
     // Both alike, neither a sliver nor most of the picture, and seen often enough to be sure.
     this.sides = this.looks >= 4 && Math.min(left, right) >= 3 && left <= TW * 0.36 && Math.abs(left - right) <= 2 ? (Math.max(left, right) + 0.5) / TW : 0;
     this.bars = this.looks >= 4 && Math.min(top, foot) >= 2 && top <= TH * 0.2 && Math.abs(top - foot) <= 2 ? (Math.max(top, foot) + 0.5) / TH : 0;
+    if (this.bars) { this.keepOut = this.bars; this.keptAt = this.lookedAt; } else if (this.lookedAt - this.keptAt > 50) this.keepOut = 0;
   }
+  /** Some films go from wide to full and back with every cut: words keep out of the bars of the last minute. */
+  keepOut = 0;
+  private keptAt = 0; private lookedAt = 0;
 
   /** The strongest colours of this very shot, each at least a sixth of the wheel from the ones before it: hue 0..360, how much of the picture shows it, 0..1. */
   palette(): { h: number; much: number }[] {

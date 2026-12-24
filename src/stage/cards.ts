@@ -110,11 +110,12 @@ export function cards(id: string, lines: Line[], loud: boolean[], look: Look): C
     });
   });
   out.forEach((c, i) => {
-    const next = out[i + 1], room = (next?.in ?? Infinity) - c.out;
+    const next = out[i + 1];
     // It stays while nothing else is sung, though not for long, and is gone when the next one comes.
-    c.rest = room > 0.9;
     c.out = Math.min(next?.in ?? Infinity, c.out + (c.loud ? 1.3 : 1));
     if (c.out < c.in + 0.2) c.out = c.in + 0.2;
+    // Time to go slowly, without lying over the one that follows.
+    c.rest = (next?.in ?? Infinity) - c.out > 0.5;
   });
   return out;
 }

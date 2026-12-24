@@ -20,7 +20,7 @@ async function film(job, tries = 0) {
     await set.goto(`chrome-extension://${ext}/matte.html`); await set.evaluate((l) => chrome.storage.sync.set({ settings: { on: true, agreed: true, look: l, main: 'original', readings: true, exact: false } }), look);
     if (kept[id]) await set.evaluate((k) => chrome.storage.local.set(k), kept[id]);
     const page = await browser.newPage(), quiet = (f, ...a) => page.evaluate(f, ...a).catch(() => null);
-    page.on('console', (m) => { if (/lyric video|shader/i.test(m.text())) said.push(m.text().slice(0, 400)); }); page.on('pageerror', (e) => said.push(String(e.stack ?? e).slice(0, 400)));
+    page.on('console', (m) => { if (/lyric video|shader/i.test(m.text())) said.push(m.text().slice(0, 400)); }); page.on('error', (e) => said.push('CRASH ' + e.message)); page.on('close', () => said.push('closed')); browser.on('targetdestroyed', (t) => { if (t.type() === 'page') said.push('gone ' + t.url().slice(0, 60)); }); const born = Date.now(); browser.process()?.on('exit', (c, sig) => said.push(`browser ended, code ${c}, signal ${sig}, after ${Math.round((Date.now() - born) / 1000)} s`)); page.on('pageerror', (e) => said.push(String(e.stack ?? e).slice(0, 400)));
     await page.goto(`https://www.youtube.com/watch?v=${id}&t=${Math.max(0, +from - 6)}s&themeRefresh=1`, { waitUntil: 'domcontentloaded' });
     let up = null;
     for (let i = 0; i < 400 && !up; i++) { up = await quiet(() => { document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button-modern')?.click(); const p = JSON.parse(document.documentElement.dataset.lvPeek ?? 'null'); return document.querySelector('canvas.lv-stage') ? 'up' : p?.why ? `none: ${p.why}` : null; }); await wait(250); }
@@ -46,7 +46,7 @@ async function film(job, tries = 0) {
     const { fps, frame, matte, faces, tier, look: l, fit } = r.p ?? {};
     console.log(name, r.size.join('x'), 'film', r.film, JSON.stringify({ look: l, fit, fps: Math.round(fps), ms: +frame?.toFixed(1), matte: Math.round(matte), faces: Math.round(faces), tier }), said.length ? said : '');
     fs.writeFileSync(path.join(out, `${name}.json`), JSON.stringify(r.notes, null, 0));
-  } catch (e) { if (tries < 2) { console.log(name, 'again:', e.message); left.push([job, tries + 1]); } else console.log(name, 'FAILED', e.message, said); } finally { await Promise.race([browser.close(), wait(5000)]); try { browser.process()?.kill('SIGKILL'); } catch {} await wait(200); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+  } catch (e) { await wait(300); if (tries < 4) { console.log(name, 'again:', e.message, said.slice(-4)); left.push([job, tries + 1]); } else console.log(name, 'FAILED', e.message, said); } finally { await Promise.race([browser.close(), wait(5000)]); try { browser.process()?.kill('SIGKILL'); } catch {} await wait(200); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 }
 const left = jobs.map((j) => [j, 0]); await Promise.all(Array.from({ length: +(process.env.ONCE ?? 2) }, async () => { while (left.length) await film(...left.shift()); }));
 process.exit(0);
