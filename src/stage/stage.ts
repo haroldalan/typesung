@@ -15,6 +15,7 @@ import { kitFor, type Enter, type Kit } from './kits';
 import { cast, type Main } from './mainline';
 import { apply, back, chain, STILL, type Cam } from './track';
 import { forgetInk, measure, setFont, wordsOf, written, type Measured } from './typeset';
+import { lifting } from './grid';
 import type { Line, Look, Song } from './types';
 
 /** A letter on the sheet: where it was drawn, and its ink there. */
@@ -230,13 +231,13 @@ export class Stage {
       if (cut) { this.tilt = 0; this.looks = 0; } else if (this.eyes.found.length) this.looks = 0;
       else { this.looks++; this.tilt = this.looks > 2 && this.looks % 2 ? (this.looks % 4 === 1 ? 1 : -1) : 0; }
       const tall = Math.max(16, Math.round((256 * this.vh) / this.vw)), tilt = this.tilt;
-      const small = tilt ? Promise.resolve(onItsSide(v, 256, tall, tilt)) : createImageBitmap(v, { resizeWidth: 256, resizeHeight: tall, resizeQuality: 'low' });
+      const small = tilt ? Promise.resolve(onItsSide(v, 256, tall, tilt)) : this.lit(v, 256, tall, 'low');
       const look = small.then((b) => this.faces!.find(b)).then((f) => (tilt && f ? f.map((b) => upright(b, 256, tall, tilt)).filter((b) => b.h > 0.12) : f)).then((f) => { if (f && !this.dead && this.cutFrame <= id) this.eyes.faces(f, performance.now() / 1000, cut); }).catch(() => {});
       if (cut) faces = Promise.race([look, new Promise((done) => setTimeout(done, 45))]);
     }
     // A slow machine shows the newest frame with the last outline it has.
     if (this.matte!.inFlight >= 3 || this.matte!.took > 70) { this.shown = index; this.shownFrame = id; if (this.matte!.inFlight >= 3) return; }
-    void createImageBitmap(v, { resizeWidth: 256, resizeHeight: 144, resizeQuality: 'medium' }).then((b) => this.matte?.find(b)).then(async (m) => {
+    void this.lit(v, 256, 144, 'medium').then((b) => this.matte?.find(b)).then(async (m) => {
       if (faces) await faces;
       if (this.dead) { m?.close(); return; }
       if (m && slot.id === id && this.eyes.mask(m, performance.now() / 1000, slot.shot)) {
@@ -249,6 +250,15 @@ export class Stage {
       m?.close();
       if (slot.id === id && id > this.shownFrame) { this.shown = index; this.shownFrame = id; }
     }).catch(() => { if (slot.id === id && id > this.shownFrame) { this.shown = index; this.shownFrame = id; } });
+  }
+
+  /** The frame, small, for the finders of people and faces: a dark one is lit for them. */
+  private lit(v: HTMLVideoElement, w: number, h: number, q: 'low' | 'medium'): Promise<ImageBitmap> {
+    const k = lifting(this.eyes.light.data);
+    if (k < 1.15) return createImageBitmap(v, { resizeWidth: w, resizeHeight: h, resizeQuality: q });
+    const c = new OffscreenCanvas(w, h), x = c.getContext('2d')!;
+    x.imageSmoothingQuality = q; x.filter = `brightness(${k.toFixed(2)})`; x.drawImage(v, 0, 0, w, h);
+    return Promise.resolve(c.transferToImageBitmap());
   }
 
   /** The song's time: that of the frame on the stage, so that the words move with the film and not over it. */
@@ -390,7 +400,7 @@ export class Stage {
       const fresh = cut || this.last - this.cutShown < 0.2;
       const bad = s.behind ? !want.mayHide || j.lost > (fresh ? 0.24 : 0.3) || j.worst > (fresh ? 0.36 : 0.46) : face > (fresh ? 0.03 : 0.08) || body > s.stood + (fresh ? 0.12 : 0.3) || (cut && s.set!.how !== 'foot' && onHead(view, boxes) > 0.15);
       s.bad = bad ? s.bad + dt : Math.max(0, s.bad - dt * 2);
-      if (bad && ((fresh && left > 0.2) || (s.bad > 0.2 + s.moves * 0.6 && left > 0.6 && s.moves < 3))) {
+      if (bad && ((fresh && left > 0.2) || (s.bad > 0.2 + s.moves * 0.6 && left > (face > 0.08 ? 0.4 : 0.6) && s.moves < 3))) {
         if (fresh) this.place(s, slot, true);
         else if (!s.dip) s.dip = this.last;
       }

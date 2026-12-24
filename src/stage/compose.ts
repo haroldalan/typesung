@@ -138,7 +138,7 @@ export function judge(s: Shot, a: Want, puts: Put[], opts: { front?: boolean; fa
   const soon = over(s.usual, ...s.toPicture(all.x, all.y, all.w, all.h));
   if (behind) score += (lost > 0.015 ? 0.42 - lost * 1.7 : 0) - Math.max(0, soon - lost - 0.15) * 0.8;
   else {
-    score -= onBody(s, boxes) * 1.5 + onFace(s, boxes, 0.08) * 14 + onHead(s, boxes) * 1.2;
+    score -= onBody(s, boxes) * 1.5 + onFace(s, boxes, 0.08) * 14 + onHead(s, boxes) * 4;
     score -= Math.max(0, soon - 0.12) * 1.2;
   }
   score -= s.busy(...s.toPicture(all.x, all.y, all.w, all.h)) * 1.1;

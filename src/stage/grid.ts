@@ -67,3 +67,10 @@ export function anotherShot(diff: number, was: number, same: number, sure: numbe
   if (diff < 2.5 * Math.max(was, 0.01)) return false;
   return (diff > 0.07 && same < 0.6) || (diff > 0.1 && same < 0.85 && sure < 0.7) || (diff > 0.04 && same < 0.5 && sure < 0.75);
 }
+
+/** How much brighter a dark picture has to be made for the finders of people and faces, who learnt from photographs taken in daylight. */
+export function lifting(light: Float32Array): number {
+  // Black bars say nothing of the picture, and a lamp in it little.
+  const lit = Array.from(light).filter((l) => l > 0.012).sort((a, b) => a - b);
+  return lit.length < light.length * 0.1 ? 1 : Math.max(1, Math.min(3.5, 0.5 / lit[Math.floor(lit.length * 0.8)]));
+}
