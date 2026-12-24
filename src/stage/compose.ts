@@ -121,6 +121,9 @@ const union = (r: Rect[]): Rect => { const x = Math.min(...r.map((b) => b.x)), y
 const move = (p: Put[], x: number, y: number): Put[] => p.map((q) => ({ x: q.x + x, y: q.y + y, k: q.k }));
 
 /** How good a card is where it stands. */
+/** Share of these boxes that somebody stands in. */
+export const onBody = (s: Shot, boxes: Rect[]) => boxes.reduce((n, b) => n + over(s.person, ...s.toPicture(b.x, b.y, b.w, b.h)) * b.w * b.h, 0) / Math.max(1, boxes.reduce((n, b) => n + b.w * b.h, 0));
+
 export function judge(s: Shot, a: Want, puts: Put[], opts: { front?: boolean; far?: boolean } = {}): { score: number; behind: boolean; lost: number; /** Of the word that lost most, and says something. */ worst: number } {
   const boxes = puts.map((p, i) => inkOf(a.words[i], p)), letters = a.words.reduce((n, t) => n + t.n, 0);
   let lost = 0, worst = 0;
@@ -135,8 +138,7 @@ export function judge(s: Shot, a: Want, puts: Put[], opts: { front?: boolean; fa
   const soon = over(s.usual, ...s.toPicture(all.x, all.y, all.w, all.h));
   if (behind) score += (lost > 0.015 ? 0.42 - lost * 1.7 : 0) - Math.max(0, soon - lost - 0.15) * 0.8;
   else {
-    const body = boxes.reduce((n, b) => n + over(s.person, ...s.toPicture(b.x, b.y, b.w, b.h)) * b.w * b.h, 0) / boxes.reduce((n, b) => n + b.w * b.h, 0);
-    score -= body * 1.5 + onFace(s, boxes, 0.08) * 14 + onHead(s, boxes) * 1.2;
+    score -= onBody(s, boxes) * 1.5 + onFace(s, boxes, 0.08) * 14 + onHead(s, boxes) * 1.2;
     score -= Math.max(0, soon - 0.12) * 1.2;
   }
   score -= s.busy(...s.toPicture(all.x, all.y, all.w, all.h)) * 1.1;

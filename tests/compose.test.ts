@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compose, inkOf, onFace, stack, type Rect, type Shot, type Type, type Want } from '../src/stage/compose';
-import { grid, headsOf, type Grid } from '../src/stage/grid';
+import { alike, dropped, grid, headsOf, type Grid } from '../src/stage/grid';
 
 const W = 1600, H = 900;
 const word = (n: number, o: Partial<Type> = {}): Type => ({ left: 0, right: n * 0.5, up: 1, down: 0, n, light: false, key: false, rel: 1, space: 0.25, ...o });
@@ -46,5 +46,17 @@ describe('heads', () => {
     const s = shot([[0.44, 0.56, 0.4]]); const heads = [{ x: 0.47, y: 0.4, w: 0.06, h: 0.13 }];
     const a = want({ mayHide: false, tall: 330 }), all = boxes(a, compose({ ...s, heads }, a));
     const hit = all.some((b) => b.x < 0.53 * W && b.x + b.w > 0.47 * W && b.y < 0.53 * H && b.y + b.h > 0.4 * H); expect(hit).toBe(false);
+  });
+});
+
+describe('an outline that loses somebody', () => {
+  const block = (x: number, y: number, w: number, h: number) => { const g = grid(64, 36); for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) g.data[j * 64 + i] = 1; return g; };
+  const face = { x: 0.4, y: 0.2, w: 0.2, h: 0.4 };
+  it('is known by somebody gone from one frame to the next', () => { expect(dropped(block(16, 4, 32, 32), block(16, 30, 32, 6), [])).toBe(true); });
+  it('or by a face that is still seen', () => { expect(dropped(block(16, 4, 32, 32), block(0, 4, 24, 32), [face])).toBe(true); });
+  it('is not one in which they moved, or came', () => { expect(dropped(block(16, 4, 32, 32), block(20, 4, 30, 32), [face])).toBe(false); expect(dropped(block(0, 0, 4, 4), block(16, 4, 32, 32), [face])).toBe(false); });
+  it('tells the same shot, brighter or darker, from another', () => {
+    const a = Float32Array.from({ length: 200 }, (_, i) => Math.sin(i / 9) * 0.3 + 0.5), b = Float32Array.from({ length: 200 }, (_, i) => Math.sin(i / 5 + 2) * 0.3 + 0.5);
+    expect(alike(a, a.map((v) => v * 0.4 + 0.1))).toBeCloseTo(1, 4); expect(alike(a, b)).toBeLessThan(0.5);
   });
 });

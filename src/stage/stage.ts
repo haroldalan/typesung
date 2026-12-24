@@ -7,7 +7,7 @@ import { Eyes, type Face } from './eyes';
 import { Looker } from './matte';
 import { cards, LEAD, type Card } from './cards';
 import { drift, enter, leave, leaving, REST, type Part as Place, type Pose } from './choreo';
-import { compose, inkOf, judge, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Type, type Want } from './compose';
+import { compose, inkOf, judge, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Type, type Want } from './compose';
 import { direct, seeded, units } from './director';
 import { VOICES, type VoiceName } from './fonts';
 import { dimmed, mix, reads, type Ink, type Place as Under, type RGB } from './ink';
@@ -30,6 +30,7 @@ interface Scene {
   /** Seconds it has stood in the way, or been hidden. */ bad: number; dip: number; moves: number;
   /** Seconds it has been hard to read; the ink it had before, and when it changed. */ hard: number; inkWas: Ink | null; turned: number;
   /** Song time it was cut short at. */ ended: number;
+  /** Share of it that lay on somebody when it was set. */ stood: number;
   hitAt: number; hit: boolean;
 }
 interface Slot { tex: WebGLTexture; id: number; mask: WebGLTexture; hasMask: boolean; /** Film time, s. */ time: number; at: number; cam: Cam; step: Cam; shot: number }
@@ -238,13 +239,12 @@ export class Stage {
     void createImageBitmap(v, { resizeWidth: 256, resizeHeight: 144, resizeQuality: 'medium' }).then((b) => this.matte?.find(b)).then(async (m) => {
       if (faces) await faces;
       if (this.dead) { m?.close(); return; }
-      if (m && slot.id === id) {
+      if (m && slot.id === id && this.eyes.mask(m, performance.now() / 1000, slot.shot)) {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, slot.mask);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, m);
         slot.hasMask = true; this.outline = slot.mask; this.outlineOf = slot.shot;
-        this.eyes.mask(m);
       }
       m?.close();
       if (slot.id === id && id > this.shownFrame) { this.shown = index; this.shownFrame = id; }
@@ -298,7 +298,7 @@ export class Stage {
     gl.generateMipmap(gl.TEXTURE_2D);
     const bone: Ink = { main: [1, 1, 1], quiet: [1, 1, 1], dark: false, paint: 'bone' };
     const key = card.words.find((w) => w.key) ?? card.words[0];
-    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hard: 0, inkWas: null, turned: 0, ended: Infinity, hitAt: key.start - LEAD, hit: false };
+    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, dip: 0, moves: 0, hard: 0, inkWas: null, turned: 0, ended: Infinity, stood: 0, hitAt: key.start - LEAD, hit: false };
   }
 
   /** Stage box to picture box, both 0..1, y down. */
@@ -313,7 +313,7 @@ export class Stage {
     return {
       W: this.W, H, frame, words: s.words.map((w) => w.type!), tall: (card.loud ? kit.tall : kit.mid) * H * (0.4 + 0.6 * scale), least: H * (card.loud ? 0.07 : 0.055) * scale,
       lead: kit.lead, hang: kit.hang, step: kit.step, loud: card.loud, known: card.repeats >= 4 && card.loud,
-      mayHide: this.film && !!this.matte?.ready && this.tier < 2 && (eyes.sure > 0.25 || eyes.people < 0.01),
+      mayHide: this.film && !!this.matte?.ready && this.tier < 2 && !eyes.missed && (eyes.sure > 0.25 || eyes.people < 0.01),
       beneath: s.small.length ? H * (0.075 + 0.045 * Math.min(1, Math.floor(card.under.reduce((n, u) => n + u.text.length, 0) / 38))) : 0,
       before: this.lastSet && this.lastSet.shot === this.shot ? this.lastSet : null, whim: seeded(this.o.song.id + card.line)(),
       alone: !this.film, beside: title && this.o.song.picture === 'still',
@@ -326,6 +326,7 @@ export class Stage {
     s.set = set; s.behind = set.behind; s.depth = set.behind ? 1 : 0; s.shot = slot.shot; s.undo = back(slot.cam); s.bad = 0; if (again) s.moves++;
     const boxes = set.puts.map((p, i) => inkOf(want.words[i], p)), x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
     s.box = { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+    s.stood = onBody(this.look_(), boxes);
     this.lastSet = { x: x + s.box.w / 2, y: y + s.box.h / 2, shot: slot.shot };
     this.placeSmall(s, want);
     this.paint(s);
@@ -381,12 +382,14 @@ export class Stage {
       const j = judge(view, want, puts, { front: !s.behind }), boxes = puts.map((p, i) => inkOf(want.words[i], p)), face = s.behind ? 0 : onFace(view, boxes);
       this.stats.face = Math.round(face * 100);
       // Somebody has walked into words that stood free: the words let them by in front.
-      if (!s.behind && want.mayHide && s.set!.how !== 'foot' && (face > 0.02 || onHead(view, boxes) > 0.15) && judge(view, want, puts).behind) { s.behind = true; s.bad = 0; }
-      // In a new shot it is set anew for less than it is within one.
+      const body = s.behind ? 0 : onBody(view, boxes);
+      if (cut) s.stood = body;
+      if (!s.behind && want.mayHide && s.set!.how !== 'foot' && (face > 0.02 || onHead(view, boxes) > 0.15 || body > s.stood + 0.05) && judge(view, want, puts).behind) { s.behind = true; s.bad = 0; }
+      // In a new shot it is set anew for less than it is within one, and there with less patience once than twice.
       const fresh = cut || this.last - this.cutShown < 0.2;
-      const bad = s.behind ? !want.mayHide || j.lost > (fresh ? 0.24 : 0.3) || j.worst > (fresh ? 0.36 : 0.46) : face > (fresh ? 0.03 : 0.08);
+      const bad = s.behind ? !want.mayHide || j.lost > (fresh ? 0.24 : 0.3) || j.worst > (fresh ? 0.36 : 0.46) : face > (fresh ? 0.03 : 0.08) || body > s.stood + 0.3;
       s.bad = bad ? s.bad + dt : Math.max(0, s.bad - dt * 2);
-      if (bad && ((fresh && left > 0.2) || (s.bad > 0.2 && left > 0.5 && s.moves < 3))) {
+      if (bad && ((fresh && left > 0.2) || (s.bad > 0.2 + s.moves * 0.6 && left > 0.6 && s.moves < 3))) {
         if (fresh) this.place(s, slot, true);
         else if (!s.dip) s.dip = this.last;
       }
@@ -427,6 +430,9 @@ export class Stage {
     const way = cx < W * 0.5 ? -1 : 1, out = card.out;
     this.count = 0;
     const put = (w: Word, p: Put, i: number, color: RGB, alpha: number, shadow = false) => {
+      // A word that joins others in their row comes from the open side, not across them.
+      let side = way;
+      if (!w.small) for (let k = i - 1; k >= 0; k--) if (Math.abs(set.puts[k].y - p.y) < H * 0.02) { side = set.puts[k].x < p.x ? 1 : -1; break; }
       const e = w.e * p.k, mid = p.x + ((w.m.left + w.m.right) / 2) * e, tall = (w.m.up * e) / H, luck = w.luck;
       if (t < w.at) return;
       w.m.letters.forEach((l, j) => {
@@ -434,7 +440,7 @@ export class Stage {
         const gx = p.x + (l.pen + (l.left + l.right) / 2) * e, gy = p.y + ((l.down - l.up) / 2) * e, part: Place = { j, n: w.m.letters.length, dx: (gx - mid) / H, tall, way, luck };
         const how: Enter = w.small || this.calm ? 'develop' : s.how;
         const at = (when: number, place: typeof now): Pose & { X: number; Y: number; Z: number } => {
-          const a = w.small ? { ...REST, a: clamp((when - w.at) / 0.18) } : this.calm ? { ...REST, a: clamp((when - w.at) / 0.25) } : enter(how, part, when - w.at), b = leave(how, card.rest, part, when - out), z = grow(when);
+          const a = w.small ? { ...REST, a: clamp((when - w.at) / 0.18) } : this.calm ? { ...REST, a: clamp((when - w.at) / 0.25) } : enter(how, side === way ? part : { ...part, way: side }, when - w.at), b = leave(how, card.rest, part, when - out), z = grow(when);
           const x = cx + (gx - cx) * z + (a.x + b.x) * H, y = cy + (gy - cy) * z + (a.y + b.y) * H, [X, Y] = place(x, y);
           return { x: 0, y: 0, z: a.z * b.z, r: a.r + b.r, a: a.a * b.a, blur: Math.max(a.blur, b.blur), heat: a.heat + b.heat, sunk: a.sunk + b.sunk, X, Y, Z: a.z * b.z * z };
         };
@@ -453,7 +459,6 @@ export class Stage {
         N[q + 16] = lx; N[q + 17] = ly; N[q + 18] = A.Z / B.Z; N[q + 19] = A.blur * H + (shadow ? H * 0.006 : 0);
         // Letters of a word sink behind one line, whatever their own height.
         N[q + 20] = A.sunk; N[q + 21] = y0; N[q + 22] = 1 - y0; N[q + 23] = 1 / k;
-        void i;
       });
     };
     // From one ink to another, not at a stroke.

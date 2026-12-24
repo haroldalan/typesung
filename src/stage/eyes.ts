@@ -1,7 +1,7 @@
 // What the stage knows about the picture: where the people are, how bright each part is, its colours, how the
 // camera moves, and when the film cuts.
 import { hsl, toHsl } from './colour';
-import { grid, headsOf, over, type Box, type Grid } from './grid';
+import { grid, headsOf, over, type Box, type Grid, dropped, alike } from './grid';
 import { STILL, TH, Tracker, TW, type Cam } from './track';
 
 export const GW = 32;
@@ -31,6 +31,12 @@ export class Eyes {
   private looking = false;
   /** Share of the frame that is people. */
   people = 0;
+  /** The outline just come in, and when and in which shot the last good one was. */
+  private next = grid(PW, PH); private maskAt = -10; private maskShot = -1;
+  /** How bright the picture was then, part by part: a cut nobody noticed shows in it. */
+  private maskLight: Float32Array | null = null;
+  /** Somebody's face is seen, but not in the outline. */
+  missed = false;
   /** How sure the model is: masks of half-values are guesses. */
   sure = 0;
   /** The picture's own strongest colour, 0..1. */
@@ -66,15 +72,22 @@ export class Eyes {
   private hues = new Float32Array(24);
   private seen = 0;
 
-  mask(m: ImageBitmap) {
+  /** Takes in an outline of the people; false if it is a bad one, and the last is to be kept for a moment. */
+  mask(m: ImageBitmap, now: number, shot: number): boolean {
     this.px.clearRect(0, 0, PW, PH);
     this.px.drawImage(m, 0, 0, PW, PH);
-    const d = this.px.getImageData(0, 0, PW, PH).data, p = this.person.data;
+    const d = this.px.getImageData(0, 0, PW, PH).data, p = this.person.data, next = this.next.data;
+    for (let i = 0; i < PW * PH; i++) next[i] = d[i * 4 + 3] / 255;
+    if (shot === this.maskShot && now - this.maskAt < 0.6 && this.maskLight && alike(this.maskLight, this.light.data) > 0.85 && dropped(this.person, this.next, this.found)) return false;
+    this.maskShot = shot; this.maskAt = now; (this.maskLight ??= new Float32Array(this.light.data.length)).set(this.light.data);
     let n = 0; let mid = 0;
-    for (let i = 0; i < PW * PH; i++) { const v = d[i * 4 + 3] / 255; p[i] = v; n += v; if (v > 0.2 && v < 0.8) mid++; }
+    for (let i = 0; i < PW * PH; i++) { const v = next[i]; p[i] = v; n += v; if (v > 0.2 && v < 0.8) mid++; }
     this.people = n / (PW * PH);
     this.sure = n < 1 ? 0 : Math.max(0, 1 - mid / Math.max(1, n) * 0.9);
+    // A face as large as that is somebody's: an outline without them can hide nothing.
+    this.missed = this.found.some((f) => f.h > 0.18 && over(this.person, f.x, f.y, f.w, f.h) < 0.4);
     this.heads();
+    return true;
   }
 
   /** The faces in the frame. A face missed for a moment, turned away or behind a hand, is still there. */

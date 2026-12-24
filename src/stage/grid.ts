@@ -43,3 +43,17 @@ export function headsOf(g: Grid): Box[] {
   }
   return out;
 }
+
+/** Has the finder of people lost somebody who is still there? From one frame to the next nobody shrinks to half, or leaves their face behind. */
+export function dropped(before: Grid, now: Grid, faces: Box[]): boolean {
+  const all = (g: Grid) => over(g, 0, 0, 1, 1), was = all(before);
+  return (was > 0.06 && all(now) < was * 0.6) || faces.some((f) => over(before, f.x, f.y, f.w, f.h) > 0.7 && over(now, f.x, f.y, f.w, f.h) < 0.45);
+}
+
+/** How alike two pictures are, whatever their brightness: 1 the same, about 0 for two shots that have nothing to do with each other. */
+export function alike(a: Float32Array, b: Float32Array): number {
+  const n = a.length; let ma = 0, mb = 0, ab = 0, aa = 0, bb = 0;
+  for (let i = 0; i < n; i++) { ma += a[i] / n; mb += b[i] / n; }
+  for (let i = 0; i < n; i++) { const x = a[i] - ma, y = b[i] - mb; ab += x * y; aa += x * x; bb += y * y; }
+  return ab / Math.max(1e-9, Math.sqrt(aa * bb));
+}
