@@ -75,6 +75,12 @@ export function lifting(light: Float32Array): number {
   return lit.length < light.length * 0.1 ? 1 : Math.max(1, Math.min(2.4, 0.38 / lit[Math.floor(lit.length * 0.8)]));
 }
 
+/** Where a picture of this shape lies in a frame of 16 by 9 without being squeezed: x, y, width, height, 0..1. */
+export function boxed(shape: number): [number, number, number, number] {
+  const k = shape / (16 / 9), w = Math.min(1, k), h = Math.min(1, 1 / k);
+  return [(1 - w) / 2, (1 - h) / 2, w, h];
+}
+
 /** The parts of a film the finders look at, one after the other. They know pictures of 16 by 9: a wider film is not squeezed into one
  *  but seen in two, its left and its right, and its black `bars` not at all. `shape`: width by height, bars and all. */
 export function looksAt(shape: number, bars: number): Box[] {

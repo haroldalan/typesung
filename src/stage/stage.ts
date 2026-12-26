@@ -18,7 +18,7 @@ import { kitFor, type Enter, type Kit } from './kits';
 import { cast, type Main } from './mainline';
 import { back, carried, chain, STILL, type Cam } from './track';
 import { forgetInk, measure, setFont, wordsOf, written, type Measured } from './typeset';
-import { busyIn, each, grid, lifting, looksAt, nearer, whose, type Box } from './grid';
+import { boxed, busyIn, each, grid, lifting, looksAt, nearer, whose, type Box } from './grid';
 import type { Line, Look, Song } from './types';
 
 /** A letter on the sheet: where it was drawn, and its ink there. */
@@ -37,7 +37,7 @@ interface Scene {
   /** Share of it that lay on somebody when it was set. */ stood: number; /** Has come to the front of somebody in this shot, and stays there. */ stepped: boolean;
   hitAt: number; hit: boolean;
 }
-interface Slot { tex: WebGLTexture; id: number; mask: WebGLTexture; hasMask: boolean; /** Film time, s. */ time: number; at: number; cam: Cam; step: Cam; shot: number; leg: number }
+interface Slot { tex: WebGLTexture; id: number; mask: WebGLTexture; hasMask: boolean; fine: boolean; /** Film time, s. */ time: number; at: number; cam: Cam; step: Cam; shot: number; leg: number }
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const RING = 5;
@@ -66,11 +66,11 @@ export class Stage {
   private job: { card: Card; work: Work<Planned[] | null>; guess: boolean } | null = null;
   private filmAt = -10; private leg = 0; private flashFrom = 0;
   private kit!: Kit;
-  stats = { fps: 0, frame: 0, eyes: 0, late: 0, compose: 0, plan: 0, planned: 0, guessed: 0, matte: 0, faces: 0, face: 0, depth: 0, scenes: '', tier: 0, res: '' };
+  stats = { fps: 0, frame: 0, eyes: 0, late: 0, compose: 0, plan: 0, planned: 0, guessed: 0, matte: 0, faces: 0, face: 0, depth: 0, scenes: '', tier: 0, res: '', film: '' };
   private g: GL;
   private ears: Ears;
   private eyes = new Eyes();
-  private matte: Looker<ImageBitmap> | null = null;
+  private matte: Looker<{ mask: ImageBitmap; fine: boolean }> | null = null;
   private faces: Looker<Face[]> | null = null;
   private facesAt = 0;
   private W = 0; private H = 0;
@@ -106,7 +106,7 @@ export class Stage {
     g.program('down', FULL, DOWN); g.program('up', FULL, UP); g.program('matte', FULL, MATTE);
     g.program('word', WORD_VS, WORD_FS); g.program('scene', FULL, SCENE); g.program('finish', FULL, FINISH);
     this.ears = new Ears(o.video);
-    if (o.matteUrl) this.matte = new Looker(o.matteUrl, (d) => d.mask ?? null);
+    if (o.matteUrl) this.matte = new Looker(o.matteUrl, (d) => (d.mask ? { mask: d.mask, fine: !!d.fine } : null));
     if (o.facesUrl) this.faces = new Looker(o.facesUrl, (d) => d.faces ?? null);
     this.canvas.className = 'lv-stage';
     this.canvas.setAttribute('aria-hidden', 'true');
@@ -208,6 +208,10 @@ export class Stage {
   // ---- the picture ----------------------------------------------------------------------
   /** The last outline there is, and the shot it is from: a frame that got none of its own is shown with it. */
   private outline: WebGLTexture | null = null; private outlineOf = -1; private outlined = 0;
+  /** It is the better finder's. */
+  private fine = false;
+  /** The film has gone elsewhere since the finder was last shown it. */
+  private fresh = true;
   /** Which side the picture is laid on for the face finder, and how often it has looked in vain. */
   private tilt = 0; private looks = 0;
   private onVideoFrame = () => {
@@ -221,7 +225,7 @@ export class Stage {
     if (v.videoWidth !== this.vw || v.videoHeight !== this.vh) {
       this.vw = v.videoWidth; this.vh = v.videoHeight;
       this.ring.forEach((r) => { gl.deleteTexture(r.tex); gl.deleteTexture(r.mask); });
-      this.ring = Array.from({ length: RING }, () => ({ tex: this.g.texture(gl.LINEAR), id: 0, mask: this.g.texture(gl.LINEAR), hasMask: false, time: 0, at: 0, cam: STILL, step: STILL, shot: 0, leg: 0 }));
+      this.ring = Array.from({ length: RING }, () => ({ tex: this.g.texture(gl.LINEAR), id: 0, mask: this.g.texture(gl.LINEAR), hasMask: false, fine: false, time: 0, at: 0, cam: STILL, step: STILL, shot: 0, leg: 0 }));
       this.shown = -1; this.at = 0; this.outline = null;
     }
     const slot = this.ring[this.at];
@@ -249,6 +253,7 @@ export class Stage {
     this.lastGrid = now;
     slot.cam = this.cam; slot.step = this.eyes.camera; slot.shot = this.shot; slot.leg = this.leg;
     const id = slot.id;
+    if (cut || sought) this.fresh = true;
     const wants = this.matte?.ready && this.film && this.tier < 2;
     if (!wants) { this.shown = index; this.shownFrame = id; return; }
     // Faces are looked for eight times a second, and at once in a new shot: that frame waits for them,
@@ -265,7 +270,9 @@ export class Stage {
     }
     // A slow machine shows the newest frame with the last outline it has.
     if (this.matte!.inFlight >= 3 || this.matte!.took > 70) { this.shown = index; this.shownFrame = id; if (this.matte!.inFlight >= 3) return; }
-    void this.seen(v, this.matte!, this.looksFor(cut), 'medium').then(async (m) => {
+    const look = this.matte!.film ? this.whole(v) : this.seen(v, this.matte!, this.looksFor(cut), 'medium');
+    void look.then(async (got) => {
+      const m = got?.mask;
       if (faces) await faces;
       if (this.dead) { m?.close(); return; }
       if (m && slot.id === id && this.eyes.mask(m, performance.now() / 1000, slot.shot)) {
@@ -273,7 +280,7 @@ export class Stage {
         gl.bindTexture(gl.TEXTURE_2D, slot.mask);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, m);
-        slot.hasMask = true; this.outline = slot.mask; this.outlineOf = slot.shot;
+        slot.hasMask = true; this.outline = slot.mask; this.outlineOf = slot.shot; slot.fine = this.fine = got!.fine;
         if (slot.shot === this.shot && !this.eyes.flashing && this.record.wants(slot.time)) this.record.add(this.sight(slot));
       }
       m?.close();
@@ -298,6 +305,12 @@ export class Stage {
     if (b - a > w * 0.96) return [parts[n % 2]];
     const x = clamp((a + b) / 2 - w / 2, 0, 1 - w);
     return [n % 4 === 3 ? parts[x > (1 - w) / 2 ? 0 : 1] : { x, y, w, h }];
+  }
+  /** The frame as the better finder wants it: whole, unsqueezed, and as it is. */
+  private whole(v: HTMLVideoElement) {
+    const c = new OffscreenCanvas(512, 288), x = c.getContext('2d', { alpha: false })!, box = boxed(this.vw / this.vh), fresh = this.fresh;
+    x.imageSmoothingQuality = 'medium'; x.drawImage(v, box[0] * 512, box[1] * 288, box[2] * 512, box[3] * 288); this.fresh = false;
+    return this.matte!.find(c.transferToImageBitmap(), undefined, { box, fresh });
   }
   /** The frame shown to one of the finders, small, part by part. A dark one is lit for them, and coloured light paled: they learnt from photographs. */
   private seen<T>(v: HTMLVideoElement, finder: Looker<T>, parts: Box[], q: 'low' | 'medium'): Promise<T | null> {
@@ -679,11 +692,11 @@ export class Stage {
     const crop = this.crop();
     const maskCrop: [number, number, number, number] = [crop[0], 1 - crop[1], crop[2], -crop[3]];
     this.blurChain(slot.tex, this.vw, this.vh, this.t.chain, this.t.up, 0.0, this.field > 0.5 ? this.stillCrop() : crop);
-    const outline = slot.hasMask ? slot.mask : this.outlineOf === slot.shot ? this.outline : null;
+    const outline = slot.hasMask ? slot.mask : this.outlineOf === slot.shot ? this.outline : null, fine = slot.hasMask ? slot.fine : this.fine;
     if (depth + this.lift > 0.004 && outline) {
       const cur = this.t.matte[this.flip], prev = this.t.matte[1 - this.flip];
       const to = g.to(cur).use('matte'); (slot.shot === this.shot ? this.eyes.whole() : [0, 1, 2, 3].map(() => [0, 0, 0, 0])).forEach((f, i) => to.f(`face[${i}]`, ...f));
-      to.t('mask', 0, outline).t('vid', 1, slot.tex).t('prev', 2, prev.tex).f('px', 1 / 256, 1 / 144).f('carry', now - this.eyes.cutAt < 0.12 || now - this.outlined > 0.1 ? 0 : 0.25).f('crop', ...crop).draw();
+      to.t('mask', 0, outline).t('vid', 1, slot.tex).t('prev', 2, prev.tex).f('px', ...(fine ? [1 / 512, 1 / 288] : [1 / 256, 1 / 144]) as [number, number]).f('edge', ...(fine ? [0.25, 0.75] : [0.55, 0.85]) as [number, number]).f('carry', fine || now - this.eyes.cutAt < 0.12 || now - this.outlined > 0.1 ? 0 : 0.25).f('crop', ...crop).draw();
       this.flip = 1 - this.flip; this.outlined = now;
     }
     // Words.
@@ -713,12 +726,13 @@ export class Stage {
 
     const cost = performance.now() - t0;
     this.stats.frame += (cost - this.stats.frame) * 0.05;
-    this.stats.matte = this.matte?.took ?? 0; this.stats.faces = this.faces?.ready ? this.faces.took : -1; this.stats.depth = depth; this.stats.tier = this.tier; this.stats.res = `${this.W}x${this.H}`;
+    this.stats.matte = this.matte?.took ?? 0; this.stats.faces = this.faces?.ready ? this.faces.took : -1; this.stats.depth = depth; this.stats.tier = this.tier; this.stats.film = this.matte?.film ? 'yes' : this.matte?.left || 'no'; this.stats.res = `${this.W}x${this.H}`;
     this.stats.scenes = live.filter((s) => s.set).map((s) => `${s.card.id}:${s.card.loud ? 'loud' : 'spoken'}:${s.set!.how}x${Math.round(s.set!.size)}@${Math.round(s.box.x)},${Math.round(s.box.y)}:${s.behind ? 'b' : 'f'}${s.planned ? 'P' : ''}:${s.ink.dark ? 'ink' : s.ink.paint}:${this.stats.face}:${s.how}:${s.card.words.map((w) => w.text).join('_')}`).join(' ');
-    // Falling behind for three seconds: a smaller stage.
+    // Falling behind for three seconds: the simpler outline, then a smaller stage.
     if (!this.o.video.paused && performance.now() - this.born > 4000) {
       this.slowFrames = dt > 0.03 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 1.5);
-      if (this.slowFrames > 90 && this.tier < 2) { this.tier++; this.slowFrames = 0; this.resize(); }
+      if (this.slowFrames > 90 && this.matte?.film) { this.matte.lighter(); this.slowFrames = 0; }
+      else if (this.slowFrames > 90 && this.tier < 2) { this.tier++; this.slowFrames = 0; this.resize(); }
     }
   };
 

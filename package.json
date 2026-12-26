@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Turns any song on YouTube into a lyric video",
+  "license": "GPL-3.0-only",
   "scripts": {
     "dev": "wxt",
     "build": "wxt build",
@@ -32,6 +33,7 @@
     "@fontsource/instrument-serif": "^5.3.1",
     "@fontsource/shippori-mincho-b1": "^5.3.1",
     "@types/chrome": "^0.3.10",
+    "@webgpu/types": "^0.1.74",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
     "puppeteer-core": "^25.19.0",
@@ -42,6 +44,7 @@
   "dependencies": {
     "@dehoist/romanize-thai": "^1.0.0",
     "@indic-transliteration/sanscript": "^1.3.10",
+    "@litertjs/core": "2.6.0",
     "@mediapipe/face_detection": "^0.4.1646425229",
     "@mediapipe/selfie_segmentation": "^0.1.1675465747",
     "@mediapipe/tasks-vision": "^1.5.0",

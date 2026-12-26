@@ -1,9 +1,14 @@
-// Finds the people in a frame. Runs in a hidden frame of our own, so the model and its
+// Finds the people in a frame. Runs in a hidden frame of our own, so the models and their
 // WebAssembly never touch YouTube's page, and no picture leaves the computer.
-// In: { id, bitmap, parts } (small copies of parts of a video frame, one below the other, and which parts they are).
-// Out: { id, mask } (an ImageBitmap of the whole frame whose alpha is "person").
+// Two finders: a small one, there at once and on every machine, and a better one that remembers the frames before (film.ts), where it can run.
+// In: { id, bitmap, parts, fresh, box? } (small copies of parts of a video frame, one below the other, and which parts they are; with a `box`: one copy of
+// the whole frame, for the better finder, and where in it the picture is). Or { light: true }: the machine is falling behind, the small one will do.
+// Out: { id, mask, fine } (an ImageBitmap of the whole frame whose alpha is "person"; fine: from the better one), and { film } when that comes or goes.
+import { film, type Film } from './film';
+import { Trust, type Verdict } from './trust';
 declare const SelfieSegmentation: any;
 type Part = { x: number; y: number; w: number; h: number };
+type Ask = { id: number; bitmap: ImageBitmap; parts: Part[]; fresh?: boolean; box?: [number, number, number, number] };
 
 let port: MessagePort | null = null;
 let part: Part = { x: 0, y: 0, w: 1, h: 1 };
@@ -27,19 +32,57 @@ seg.onResults((r: any) => {
   ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(one, ...at);
 });
 
+/** The small one, on the parts, or on a whole frame meant for the other. */
+async function small(m: Ask) {
+  // The whole picture, or all of its parts: nothing of the shot before is left.
+  if (m.box || m.parts.length > 1 || m.parts[0].w > 0.99) ctx.clearRect(0, 0, W, H);
+  const parts = m.box ? [{ x: 0, y: 0, w: 1, h: 1 }] : m.parts, [bx, by, bw, bh] = m.box ?? [0, 0, 1, 1], { width: w, height: h } = m.bitmap;
+  for (let i = 0; i < parts.length; i++) {
+    part = parts[i];
+    if (m.box) take.drawImage(m.bitmap, bx * w, by * h, bw * w, bh * h, 0, 0, W, H); else take.drawImage(m.bitmap, 0, i * H, W, H, 0, 0, W, H);
+    await seg.send({ image: given });
+  }
+}
+
+let better: Film | null = null, trust = new Trust();
+const count = new OffscreenCanvas(32, 18), tally = count.getContext('2d', { willReadFrequently: true })!;
+/** How much of the picture is people, and whether there was a red spot: no number at all. */
+function people(m: CanvasImageSource): { share: number; bad: boolean } {
+  tally.globalCompositeOperation = 'copy'; tally.drawImage(m, 0, 0, 32, 18);
+  const d = tally.getImageData(0, 0, 32, 18).data; let share = 0, bad = false;
+  for (let i = 0; i < d.length; i += 4) { share += d[i + 3]; if (d[i] > 60) bad = true; }
+  return { share: share / (255 * 32 * 18), bad };
+}
+/** For the day: a machine that was too slow is not made to try with every song. */
+const LATER = 'matte:slow', DAY = 86_400_000;
+function drop(why: Verdict | 'asked' | 'failed') {
+  if (!better) return;
+  const gone = better; better = null; try { gone.close(); } catch { /* the card has gone, and it with it */ }
+  if (why === 'slow') void chrome.storage?.local.set({ [LATER]: Date.now() });
+  port!.postMessage({ film: false, why });
+}
+async function fine(m: Ask): Promise<ImageBitmap | null> {
+  try {
+    const t = performance.now(), mask = await better!.see(m.bitmap, m.box!, !!m.fresh);
+    let said = trust.took(performance.now() - t);
+    if (said === 'keep' && trust.due) {
+      const { share, bad } = people(mask); let less = 0;
+      if (share <= 0.002 && !bad) { await small(m); less = people(canvas).share; }
+      said = trust.saw(share, () => less, bad);
+    }
+    if (said === 'forget') better!.forget(); else if (said !== 'keep') drop(said);
+    if (said === 'broken') { mask.close(); return null; }
+    return mask;
+  } catch { drop('failed'); return null; }
+}
+
 // One after the other: two frames that come close together both get their answer. The page never sends more than a few.
 let line: Promise<void> = Promise.resolve();
-async function run(m: { id: number; bitmap: ImageBitmap; parts: Part[] }) {
+async function run(m: Ask) {
   try {
-    // The whole picture, or all of its parts: nothing of the shot before is left.
-    if (m.parts.length > 1 || m.parts[0].w > 0.99) ctx.clearRect(0, 0, W, H);
-    for (let i = 0; i < m.parts.length; i++) {
-      part = m.parts[i];
-      take.drawImage(m.bitmap, 0, i * H, W, H, 0, 0, W, H);
-      await seg.send({ image: given });
-    }
-    const mask = await createImageBitmap(canvas);
-    port!.postMessage({ id: m.id, mask }, [mask]);
+    let mask = m.box && better ? await fine(m) : null; const good = !!mask;
+    if (!mask) { await small(m); mask = await createImageBitmap(canvas); }
+    port!.postMessage({ id: m.id, mask, fine: good }, [mask]);
   } catch (e) { port!.postMessage({ id: m.id, error: String(e) }); }
   m.bitmap.close();
 }
@@ -47,6 +90,13 @@ async function run(m: { id: number; bitmap: ImageBitmap; parts: Part[] }) {
 addEventListener('message', (e) => {
   if (e.data !== 'lv-port' || !e.ports[0] || port) return;
   port = e.ports[0];
-  port.onmessage = (ev) => { line = line.then(() => run(ev.data)); };
-  seg.initialize().then(() => port!.postMessage({ ready: true }), (err: unknown) => port!.postMessage({ error: String(err) }));
+  port.onmessage = (ev) => { line = line.then(() => (ev.data.light ? drop('asked') : run(ev.data))); };
+  seg.initialize().then(async () => {
+    port!.postMessage({ ready: true });
+    // The small one is at work by now. The other takes some seconds to be made ready, and then takes over.
+    const then = (await chrome.storage?.local.get(LATER))?.[LATER];
+    if (typeof then === 'number' && Date.now() - then < DAY) return;
+    better = await film().catch(() => null);
+    if (better) { trust = new Trust(); port!.postMessage({ film: true }); }
+  }, (err: unknown) => port!.postMessage({ error: String(err) }));
 });

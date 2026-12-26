@@ -24,15 +24,15 @@ void main(){ vec2 d=px; vec4 c = texture(s,uv)*.25;
  * The person's outline from the model is 256 px wide. Each pixel here takes the answer of the
  * nearby model pixels whose colour it shares, so the edge lands on the edge in the picture.
  */
-export const MATTE = `in vec2 uv; out vec4 o; uniform sampler2D mask; uniform sampler2D vid; uniform sampler2D prev; uniform vec2 px; uniform float carry; uniform vec4 crop; uniform vec4 face[4]; // face: middle and half its size, of heads there are for certain
+export const MATTE = `in vec2 uv; out vec4 o; uniform sampler2D mask; uniform sampler2D vid; uniform sampler2D prev; uniform vec2 px; uniform vec2 edge; uniform float carry; uniform vec4 crop; uniform vec4 face[4]; // face: middle and half its size, of heads there are for certain
 void main(){
  vec2 u = crop.xy + uv*crop.zw;
  vec3 me = texture(vid, u).rgb; float sum=0., w=0.;
  for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){
   vec2 q = u + vec2(x,y)*px*1.15; float m = texture(mask, vec2(q.x,1.-q.y)).a; vec3 c = texture(vid, q).rgb - me;
   float k = exp(-dot(c,c)*46.) * exp(-float(x*x+y*y)*.16); sum += m*k; w += k; }
- // What the model only half believes, a patch of hedge above a head, is nobody.
- float m = smoothstep(.55,.85, sum/max(w,1e-4));
+ // What the small model only half believes, a patch of hedge above a head, is nobody. The better one means its halves: they are hair.
+ float m = smoothstep(edge.x, edge.y, sum/max(w,1e-4));
  // An outline with a hole in it, where a face is known to be, is closed there.
  // (x: what stands in front of the letters. y: the outline as it was found, for the light, where a disc would show.)
  float full = m;

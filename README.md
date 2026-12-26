@@ -8,6 +8,7 @@ Words come as they are sung, a breath at a time. Each breath is laid out for the
 - **Which videos**: only ones that look like songs are ever looked up, by title and artist. If no lyrics fit the video's timing, YouTube is left as it is. Switched off, nothing is looked up at all.
 - **Lyrics**: YouTube Music first, then Unison (by video, then by name), and LRCLIB only when neither will do. A copy of the video's own length is used as it is; any other is fitted to the video's captions; otherwise the makers' own captions.
 - **On the device**: finding the people and the faces in the picture, and reading other scripts. No video or sound leaves the browser.
+- **People in front of the words**: two finders (`entrypoints/matte`). A small one, MediaPipe's, is there at once and on every machine, but knows only the frame it sees, so its outlines tremble. After a moment [Robust Video Matting](https://github.com/PeterL1n/RobustVideoMatting) takes over, which remembers the frames before; it is made to forget at each cut. It needs WebGPU. Where it is slow, fails or sees nobody, or the stage falls behind, the small one takes back the work (`trust.ts`).
 - **When it goes wrong**: "Not this song's lyrics?" takes the words down for good on that video, and puts up others if others fit. A lyrics site that doesn't answer is asked again by itself, three times within a minute and a half; after that, "Search again".
 - **Exact timing**: a music video is often the song with a scene before it or a verse cut. YouTube Music knows how the two line up, and tells a signed-in listener. The page asks as them (`entrypoints/page.content.ts`), and the album's lyrics are laid where the video plays them (`src/shared/align.ts`). On unless switched off in the popup; signed out, the rules above decide.
 - **A scene before the song**: where YouTube Music doesn't say, SponsorBlock's volunteers often have: they mark the parts of a music video that are not music. If what is left is as long as a copy of the song, and closer to it than the whole video is, the lyrics are laid around those parts (`src/shared/marked.ts`). This goes before a copy as long as the video when more than 3 s are marked: such copies are often the album's times filed under the video's length. The data is [SponsorBlock](https://sponsor.ajay.app/)'s, used under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): free of charge only, and with credit, unless its maker agrees otherwise.
@@ -22,6 +23,8 @@ Words come as they are sung, a breath at a time. Each breath is laid out for the
     npm install
     node tools/fonts.mjs            # writes public/fonts
     node tools/faces.mjs            # writes public/faces
+    node tools/matte.mjs            # writes public/matte's runtime, and checks its model
+    node tools/licenses.mjs         # writes public/THIRD_PARTY_NOTICES.txt
     npm run build                   # .output/chrome-mv3
     npm test
     npm run build:devkit            # the build the tools below drive
@@ -37,3 +40,7 @@ To check the shipping build as a new listener gets it: `node tools/live/fresh.mj
 `src/stage` draws (WebGL2): `cards.ts` cuts the lyrics into breaths, `director.ts` says which are loud, `kits.ts` gives the song its type and manner, `eyes.ts` and `track.ts` watch the picture and the camera, `compose.ts` lays a card out in the shot, `plan.ts` does so for all the time it is up when the film is known, `ink.ts` colours it, `choreo.ts` moves it, `stage.ts` puts it together. `src/background` finds and times the lyrics, `src/content` watches the page.
 
 YouTube stops serving video to a remote-controlled browser after about a minute, and gives it empty captions. `shift` lays later lyrics over the first minute; caption fitting is covered by `tests/fit.test.ts`.
+
+## Licence
+
+Copyright (c) 2026 Harold Alan. Typesung is free software under the [GNU General Public License, version 3](LICENSE), as it carries Robust Video Matting, which is. What else it carries, each part under its own licence, is in `public/THIRD_PARTY_NOTICES.txt`.

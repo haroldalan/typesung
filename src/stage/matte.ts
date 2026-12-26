@@ -10,6 +10,10 @@ export class Looker<T> {
   private next = 1;
   /** Mean time from a frame going out to its answer, ms. */
   took = 12;
+  /** The better finder is at work: it wants whole frames, larger, and every one of them. */
+  film = false;
+  /** Why it left, if it did. */
+  left = '';
 
   constructor(url: string, private read: (reply: any) => T | null) {
     const f = (this.frame = document.createElement('iframe'));
@@ -23,6 +27,7 @@ export class Looker<T> {
       ch.port1.onmessage = (e) => {
         const d = e.data;
         if (d.ready) this.ready = true;
+        else if (typeof d.film === 'boolean') { this.film = d.film; this.left = d.why ?? ''; this.took = 12; }
         else if (d.id == null) this.failed = true;
         else { const done = this.waiting.get(d.id); this.waiting.delete(d.id); done?.(this.read(d)); }
       };
@@ -32,15 +37,17 @@ export class Looker<T> {
   }
   get inFlight() { return this.waiting.size; }
   /** `parts`: which parts of the picture `bitmap` holds, one below the other, 0..1. */
-  async find(bitmap: ImageBitmap, parts: Box[] = [{ x: 0, y: 0, w: 1, h: 1 }]): Promise<T | null> {
+  async find(bitmap: ImageBitmap, parts: Box[] = [{ x: 0, y: 0, w: 1, h: 1 }], more: { fresh?: boolean; box?: [number, number, number, number] } = {}): Promise<T | null> {
     if (!this.port || !this.ready) { bitmap.close(); return null; }
     const id = this.next++;
     const t0 = performance.now();
     return new Promise((resolve) => {
       const stop = setTimeout(() => { if (this.waiting.delete(id)) resolve(null); }, 1500);
       this.waiting.set(id, (m) => { clearTimeout(stop); this.took += (performance.now() - t0 - this.took) * 0.1; resolve(m); });
-      this.port!.postMessage({ id, bitmap, parts }, [bitmap]);
+      this.port!.postMessage({ id, bitmap, parts, ...more }, [bitmap]);
     });
   }
+  /** The machine falls behind: the small finder will do. */
+  lighter() { this.film = false; this.port?.postMessage({ light: true }); }
   close() { this.port?.close(); this.frame.remove(); this.waiting.forEach((r) => r(null)); this.waiting.clear(); this.ready = false; }
 }
