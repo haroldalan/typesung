@@ -8,12 +8,14 @@ import { film, type Film } from './film';
 import { Trust, type Verdict } from './trust';
 declare const SelfieSegmentation: any;
 type Part = { x: number; y: number; w: number; h: number };
-type Ask = { id: number; bitmap: ImageBitmap; parts: Part[]; fresh?: boolean; box?: [number, number, number, number] };
+type Ask = { id: number; bitmap: ImageBitmap; parts: Part[]; fresh?: boolean; aside?: boolean; box?: [number, number, number, number] };
 
 let port: MessagePort | null = null;
 let part: Part = { x: 0, y: 0, w: 1, h: 1 };
 const W = 256, H = 144;
-const canvas = new OffscreenCanvas(W, H), ctx = canvas.getContext('2d')!;
+const canvas = new OffscreenCanvas(W, H), now = canvas.getContext('2d')!;
+/** For a look at another moment than the one on the stage. */
+const other = new OffscreenCanvas(W, H), then = other.getContext('2d')!; let ctx = now;
 const one = new OffscreenCanvas(W, H), own = one.getContext('2d')!;
 const given = document.createElement('canvas'), take = given.getContext('2d')!;
 given.width = W; given.height = H;
@@ -81,7 +83,7 @@ let line: Promise<void> = Promise.resolve();
 async function run(m: Ask) {
   try {
     let mask = m.box && better ? await fine(m) : null; const good = !!mask;
-    if (!mask) { await small(m); mask = await createImageBitmap(canvas); }
+    if (!mask) { ctx = m.aside ? then : now; try { await small(m); mask = await createImageBitmap(ctx.canvas); } finally { ctx = now; } }
     port!.postMessage({ id: m.id, mask, fine: good }, [mask]);
   } catch (e) { port!.postMessage({ id: m.id, error: String(e) }); }
   m.bitmap.close();
@@ -94,8 +96,8 @@ addEventListener('message', (e) => {
   seg.initialize().then(async () => {
     port!.postMessage({ ready: true });
     // The small one is at work by now. The other takes some seconds to be made ready, and then takes over.
-    const then = (await chrome.storage?.local.get(LATER))?.[LATER];
-    if (typeof then === 'number' && Date.now() - then < DAY) return;
+    const slow = (await chrome.storage?.local.get(LATER))?.[LATER];
+    if (typeof slow === 'number' && Date.now() - slow < DAY) return;
     better = await film().catch(() => null);
     if (better) { trust = new Trust(); port!.postMessage({ film: true }); }
   }, (err: unknown) => port!.postMessage({ error: String(err) }));

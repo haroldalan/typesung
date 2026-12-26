@@ -6,7 +6,8 @@ declare const FaceDetection: any;
 let port: MessagePort | null = null;
 let part = { x: 0, y: 0, w: 1, h: 1 };
 let faces: { x: number; y: number; w: number; h: number }[] = [];
-let busy = false;
+/** One after the other. A look at the frame on the stage is let go when another such is still at work: a newer one comes at once. One at another moment waits. */
+let line: Promise<void> = Promise.resolve(), busy = false;
 const canvas = document.createElement('canvas');
 const ctx = canvas.getContext('2d')!;
 
@@ -18,8 +19,6 @@ finder.onResults((r: any) => {
 });
 
 async function run(m: { id: number; bitmap: ImageBitmap; parts: (typeof part)[] }) {
-  if (busy) { m.bitmap.close(); port!.postMessage({ id: m.id, skipped: true }); return; }
-  busy = true;
   faces = [];
   const w = m.bitmap.width, h = Math.round(m.bitmap.height / m.parts.length);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -28,13 +27,16 @@ async function run(m: { id: number; bitmap: ImageBitmap; parts: (typeof part)[] 
     port!.postMessage({ id: m.id, faces });
   } catch (e) { port!.postMessage({ id: m.id, error: String(e) }); }
   m.bitmap.close();
-  busy = false;
 }
 
 addEventListener('message', (e) => {
   if (e.data !== 'lv-port' || !e.ports[0] || port) return;
   port = e.ports[0];
-  port.onmessage = (ev) => run(ev.data);
+  port.onmessage = ({ data: m }) => {
+    if (!m.aside && busy) { m.bitmap.close(); port!.postMessage({ id: m.id, skipped: true }); return; }
+    if (!m.aside) busy = true;
+    line = line.then(() => run(m)).then(() => { if (!m.aside) busy = false; });
+  };
   // The first frame it sees takes seconds, while the model is compiled: let that be a blank one.
   canvas.width = 256; canvas.height = 144; ctx.fillRect(0, 0, 256, 144);
   finder.initialize().then(() => finder.send({ image: canvas })).then(() => port!.postMessage({ ready: true }), (err: unknown) => port!.postMessage({ error: String(err) }));

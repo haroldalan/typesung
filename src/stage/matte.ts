@@ -6,7 +6,7 @@ export class Looker<T> {
   failed = false;
   private frame: HTMLIFrameElement;
   private port: MessagePort | null = null;
-  private waiting = new Map<number, (answer: T | null) => void>();
+  private waiting = new Map<number, (answer: T | null) => void>(); private aside = 0;
   private next = 1;
   /** Mean time from a frame going out to its answer, ms. */
   took = 12;
@@ -35,15 +35,16 @@ export class Looker<T> {
     };
     document.documentElement.append(f);
   }
-  get inFlight() { return this.waiting.size; }
+  get inFlight() { return this.waiting.size - this.aside; }
   /** `parts`: which parts of the picture `bitmap` holds, one below the other, 0..1. */
-  async find(bitmap: ImageBitmap, parts: Box[] = [{ x: 0, y: 0, w: 1, h: 1 }], more: { fresh?: boolean; box?: [number, number, number, number] } = {}): Promise<T | null> {
+  async find(bitmap: ImageBitmap, parts: Box[] = [{ x: 0, y: 0, w: 1, h: 1 }], more: { fresh?: boolean; box?: [number, number, number, number]; /** Of another moment than the one on the stage: it waits its turn, and is not counted. */ aside?: boolean } = {}): Promise<T | null> {
     if (!this.port || !this.ready) { bitmap.close(); return null; }
     const id = this.next++;
     const t0 = performance.now();
     return new Promise((resolve) => {
-      const stop = setTimeout(() => { if (this.waiting.delete(id)) resolve(null); }, 1500);
-      this.waiting.set(id, (m) => { clearTimeout(stop); this.took += (performance.now() - t0 - this.took) * 0.1; resolve(m); });
+      if (more.aside) this.aside++;
+      const stop = setTimeout(() => { if (this.waiting.delete(id)) { if (more.aside) this.aside--; resolve(null); } }, 1500);
+      this.waiting.set(id, (m) => { clearTimeout(stop); if (more.aside) this.aside--; else this.took += (performance.now() - t0 - this.took) * 0.1; resolve(m); });
       this.port!.postMessage({ id, bitmap, parts, ...more }, [bitmap]);
     });
   }

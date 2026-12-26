@@ -27,7 +27,7 @@ const AGAIN = [6, 20, 60];
 const lookUp = (q: Question): Promise<Answer & { kept?: boolean }> => chrome.runtime.sendMessage({ type: 'find', ...q });
 
 let n = 0;
-function ask<T>(what: 'info' | 'captions' | 'align', data?: unknown): Promise<T | null> {
+function ask<T>(what: 'info' | 'captions' | 'align' | 'ahead', data?: unknown): Promise<T | null> {
   const id = ++n;
   return new Promise((resolve) => {
     const stop = setTimeout(() => { removeEventListener('message', on); resolve(null); }, 6000);
@@ -104,7 +104,7 @@ export class Session {
   private look(): Look { return this.settings.look !== 'auto' ? this.settings.look : this.found ? lookFor(this.found) : 'bold'; }
 
   private async arrive() {
-    if (location.pathname !== '/watch') { if (this.info) { this.run++; this.clear(); } return; }
+    if (location.pathname !== '/watch') { if (this.info) { this.run++; this.clear(); void ask('ahead', false); } return; }
     const id = new URLSearchParams(location.search).get('v');
     if (!id || (this.info?.id === id && (this.found || this.why || this.searching || !this.settings.on || !this.settings.agreed))) { this.apply(); return; }
     const run = ++this.run;
@@ -290,8 +290,13 @@ export class Session {
     const want = !!this.found && this.settings.on && location.pathname === '/watch' && !small;
     // Ads play as YouTube shows them, untouched.
     if (want && !this.ad()) void this.raise(); else this.lower();
+    // Nothing of ours will be shown here: what the page has kept of the film goes.
+    const idle = !this.settings.on || location.pathname !== '/watch' || (!!this.info && !this.found && !this.searching && !this.unsure);
+    if (idle && this.ahead !== false) { this.ahead = false; void ask('ahead', false); }
     this.controls.refresh();
   }
+  /** What the page was last told about looking ahead in this video (src/page/ahead.ts); null: nothing yet. */
+  private ahead: boolean | null = null;
 
   private raising = false;
   private async raise() {
@@ -309,9 +314,10 @@ export class Session {
       await loadFonts(`${song.title} ${song.artist} ${song.lines.map((l) => l.text + (l.romanized ?? '')).join(' ')}`, (f) => chrome.runtime.getURL(`/fonts/${f}` as any));
       if (run !== this.run || this.stage || !this.settings.on || this.ad()) return;
       this.guessedStill = false;
-      const stage: Stage = this.stage = new Stage({ host: this.player!, video, song, look, record, main: this.settings.main, second: this.settings.readings, matteUrl: chrome.runtime.getURL('/matte.html'), facesUrl: chrome.runtime.getURL('/faces.html' as any), before: this.player!.querySelector('.html5-video-container')?.nextSibling, onDead: () => { note('the stage died'); if (this.stage !== stage) return; this.stage = null; document.documentElement.classList.remove('lv-live'); } });
+      const stage: Stage = this.stage = new Stage({ host: this.player!, video, song, look, record, ahead: song.picture === 'film', main: this.settings.main, second: this.settings.readings, matteUrl: chrome.runtime.getURL('/matte.html'), facesUrl: chrome.runtime.getURL('/faces.html' as any), before: this.player!.querySelector('.html5-video-container')?.nextSibling, onDead: () => { note('the stage died'); if (this.stage !== stage) return; this.stage = null; document.documentElement.classList.remove('lv-live'); } });
       this.stage.offset = this.nudge;
       document.documentElement.classList.add('lv-live');
+      if (song.picture === 'film') { this.ahead = true; void ask('ahead', true); }
     } catch (e) { console.warn('[lyric video] the stage could not start:', e); note('the stage could not start', { error: String((e as Error)?.stack ?? e) }); this.stage = null; } finally { this.raising = false; }
   }
   /** What was seen is kept for the next time, now and then and when the song stops. */
@@ -332,7 +338,7 @@ export class Session {
   private switched() { this.apply(); if (this.settings.on && this.info && !this.found && (!this.why || this.unsure) && !this.searching) void this.search(++this.run); }
   private setNudge(d: number) { if (!this.info) return; this.nudge = Math.round((this.nudge + d) * 10) / 10; void saveNudge(this.info.id, this.nudge); if (this.stage) this.stage.offset = this.nudge; this.controls.refresh(); }
   private leavePage() { this.controls.close(); }
-  private clear() { this.watchAd?.disconnect(); this.offered = false; this.lower(); this.found = null; this.nearly = null; this.why = null; this.info = null; this.unsure = false; this.searching = false; this.refused = []; this.sure = false; this.written = false; this.asks = false; this.bare = false; this.ours = false; this.controls.unmount(); }
+  private clear() { this.watchAd?.disconnect(); this.ahead = null; this.offered = false; this.lower(); this.found = null; this.nearly = null; this.why = null; this.info = null; this.unsure = false; this.searching = false; this.refused = []; this.sure = false; this.written = false; this.asks = false; this.bare = false; this.ours = false; this.controls.unmount(); }
   /** Test build: the state of things whenever it changes, and how smoothly it runs. */
   private keepDiary() {
     addEventListener('error', (e) => { if (/extension/.test(e.filename + (e.error?.stack ?? ''))) note('error', { error: String(e.error?.stack ?? e.message) }); });

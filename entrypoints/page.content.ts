@@ -1,6 +1,7 @@
 // Runs in YouTube's own JavaScript world: reads what the player knows and asks it for its captions.
-// It changes nothing. Answers go to our content script only. One thing it asks a site for: how the video lines up
+// It changes nothing; what the player is given of the film is copied, to look at what comes next (src/page/ahead.ts). Answers go to our content script only. One thing it asks a site for: how the video lines up
 // with its song, which YouTube Music tells only to a listener who is signed in, so it is asked from here, as them.
+import { ahead } from '../src/page/ahead';
 import { TAG, type Ask } from '../src/shared/wire';
 import type { Caption, VideoInfo } from '../src/shared/video';
 import { alignIn, type Align } from '../src/shared/align';
@@ -11,6 +12,8 @@ export default defineContentScript({
   runAt: 'document_start',
   main() {
     const player = () => document.getElementById('movie_player') as any;
+    // Before YouTube's player is made: from its first piece on.
+    const coming = ahead(() => { const p = player(); return p?.classList.contains('ad-showing') ? null : p?.querySelector('video'); });
 
     function info(): VideoInfo | null {
       const r = player()?.getPlayerResponse?.();
@@ -94,7 +97,7 @@ export default defineContentScript({
     addEventListener('message', async (e) => {
       const m = e.data as Ask;
       if (e.source !== window || m?.tag !== TAG || m.dir !== 'ask') return;
-      const data = m.what === 'info' ? info() : m.what === 'captions' ? await captions(m.data) : m.what === 'align' ? await align() : null;
+      const data = m.what === 'info' ? info() : m.what === 'captions' ? await captions(m.data) : m.what === 'align' ? await align() : m.what === 'ahead' ? (m.data ? coming.on() : coming.off()) : null;
       postMessage({ tag: TAG, dir: 'reply', id: m.id, data }, location.origin);
     });
   },

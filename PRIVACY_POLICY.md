@@ -1,6 +1,6 @@
 # Privacy policy: Typesung
 
-**Last updated:** December 24, 2026
+**Last updated:** December 27, 2026
 
 Typesung is a browser extension that sets a song's lyrics into its music video on YouTube. This page says what it reads, what it keeps, and what it sends where.
 
@@ -8,7 +8,7 @@ There is no account, no analytics, no advertising, and nothing is sent to the de
 
 ## What it reads
 
-On YouTube's video pages: the video's id, title, channel, length, category and captions, and the picture and sound while it plays. The picture is used to find people and faces, so words can stand behind them and stay off faces, and to notice lyrics that are already part of the video. The sound is used to follow the beat. Both happen on your computer. No picture and no sound leaves it, and neither is kept.
+On YouTube's video pages: the video's id, title, channel, length, category and captions, and the picture and sound while it plays. When lyrics are up it also looks at the picture up to about 17 seconds before you see it, in what YouTube has already loaded into your browser: nothing more is asked of YouTube for that. The picture is used to find people and faces, so words can stand behind them and stay off faces, and to notice lyrics that are already part of the video. The sound is used to follow the beat. Both happen on your computer. No picture and no sound leaves it, and neither is kept.
 
 Finding faces means finding where a face is. Nobody is recognised.
 

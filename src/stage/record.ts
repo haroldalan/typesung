@@ -3,6 +3,7 @@
 // first word is set into it; with this the stage has, too (plan.ts). No picture is kept, only these coarse maps.
 // Nothing here draws or reads the page, so it can be tested as it is (tests/plan.test.ts).
 import type { Box, Grid } from './grid';
+import type { Eyes } from './eyes';
 import { back, chain, STILL, type Cam } from './track';
 
 export const PEOPLE = { w: 64, h: 36 }, LIGHT = { w: 32, h: 18 }, COLOUR = { w: 16, h: 9 };
@@ -20,6 +21,10 @@ export interface Seen {
   faces: Box[]; heads: Box[]; cam: Cam;
   /** The outline may be trusted to hide words. */ hides: boolean;
   /** Black bars: above and below, and at the sides. */ bars: number; sides: number;
+}
+/** What is to be remembered of a moment, from what the eyes have made of it. */
+export function sight(e: Eyes, at: { t: number; leg: number; cam: Cam; bars: number; sides: number }): Seen {
+  return { ...at, cam: { ...at.cam }, person: steps(e.person.data, BITS.person), light: steps(e.light.data, BITS.light), colours: steps(halved(e.colours, LIGHT.w, LIGHT.h), BITS.colours), faces: e.found.map((f) => ({ ...f })), heads: e.guessed.map((f) => ({ ...f })), hides: !e.missed && (e.sure > 0.25 || e.people < 0.01) };
 }
 const near = (a: number, b: number, by: number) => Math.abs(a - b) < by;
 /** Where `t` belongs in a sorted list. */
@@ -55,6 +60,11 @@ export class Film {
     const l = this.looks(a - BLIND, b + BLIND); let at = a;
     for (const s of l) { if (s.t > at + BLIND) return false; at = Math.max(at, s.t); }
     return l.length > 0 && at > b - BLIND;
+  }
+  /** The first moment from `a` to `b` after which nothing is known for a while; null: all of it was watched. */
+  unseen(a: number, b: number): number | null {
+    let at = a; for (const s of this.looks(a - EVERY, b)) { if (s.t > at + EVERY * 2) return at; at = Math.max(at, s.t); }
+    return at < b - EVERY * 2 ? at : null;
   }
   /** What the camera has done to a scene between two moments; over a cut, words keep the place they have on the screen. */
   moved(a: number, b: number): Cam {

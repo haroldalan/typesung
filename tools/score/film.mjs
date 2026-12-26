@@ -1,10 +1,10 @@
 // CHROME=... node tools/score/film.mjs find|ask|play <outDir> [id ...]: what the scorer looks at, from real YouTube, hidden and silent.
 // find: does the song come up, and on what grounds? Then two stretches of the bare film, as pictures five times a second. Once per video, kept.
 // play: the same stretches with the words over them, each in a browser that has never seen the video: a first watch, then again.
-// Env: ONCE: how many together (2); SECS: length of a stretch (10).
+// Env: ONCE: how many together (2); SECS: length of a stretch (10); BUILD: another build of the extension; TURNS=1: the first watch only.
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-const [what, outDir, ...only] = process.argv.slice(2), out = path.resolve(outDir), root = path.resolve(import.meta.dirname, '../..'), build = path.join(root, '.output/chrome-mv3-devkit');
+const [what, outDir, ...only] = process.argv.slice(2), out = path.resolve(outDir), root = path.resolve(import.meta.dirname, '../..'), build = process.env.BUILD ?? path.join(root, '.output/chrome-mv3-devkit');
 const SECS = +(process.env.SECS ?? 10), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const songs = JSON.parse(fs.readFileSync(path.join(root, process.env.SONGS ?? 'tools/score/songs.json'), 'utf8')).filter((s) => !only.length || only.includes(s.id));
 const read = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null);
@@ -76,16 +76,17 @@ async function play(w, song, n) {
   // Not placed by itself: laid from the first second, to see how it looks all the same. That it had to be is counted elsewhere.
   const b = await open(w, song.id, Math.max(0, r.spots[n] - 5), { ...(r.up ? r.kept : {}), ...(r.up ? {} : { [`hand:${song.id}`]: 0 }) });
   try {
-    if (!b.state?.up) throw new Error(`did not come up: ${b.state?.why}`);
+    if (!b.state?.up) throw new Error(`did not come up: ${JSON.stringify(b.state)}`);
     for (let i = 0; i < 5 && !(await b.quiet(() => !!document.fullscreenElement)); i++) { await b.page.keyboard.press('f'); await wait(700); }
     const turns = [];
-    for (const turn of [1, 2]) {
+    for (const turn of process.env.TURNS === '1' ? [1] : [1, 2]) {
       await seek(b.quiet, r.spots[n]);
       const going = b.page.evaluate(async (secs) => { const notes = []; let last = ''; const h = setInterval(() => { const raw = document.documentElement.dataset.lvPeek; if (raw === last) return; last = raw; const p = JSON.parse(raw ?? 'null'); if (p?.standing) notes.push({ film: p.standing.film, words: p.standing.words, pic: p.pic, fps: Math.round(p.fps), ms: +p.frame.toFixed(1), tier: p.tier, planned: p.planned, plan: Math.round(p.plan) }); }, 40); await new Promise((d) => setTimeout(d, secs * 1000)); clearInterval(h); return notes; }, SECS);
       for (const k of [0.25, 0.5, 0.8]) { await wait(SECS * 1000 * (k === 0.25 ? 0.25 : k === 0.5 ? 0.23 : 0.28)); fs.mkdirSync(path.join(out, 'play'), { recursive: true }); await b.page.screenshot({ path: path.join(out, 'play', `${song.id}-${n}-${turn}-${k}.jpg`), type: 'jpeg', quality: 72 }).catch(() => {}); }
       turns.push(await going);
     }
     if (turns.some((t) => t.length < SECS * 2)) throw new Error(`only ${turns.map((t) => t.length)} notes`);
+    if (turns.length < 2) turns.push([]);
     fs.writeFileSync(file, JSON.stringify({ id: song.id, n, turns })); console.log(song.id, n, 'played', turns.map((t) => t.length).join('+'));
   } finally { await b.close(); }
 }

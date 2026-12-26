@@ -9,7 +9,8 @@ import { cards, LEAD, parted, type Card } from './cards';
 import { drift, enter, leave, leaving, REST, type Part as Place, type Pose } from './choreo';
 import { amiss, compose, inkOf, judge, loose, remedy, onBare, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Standing, type Type, type Want } from './compose';
 import { fit, onCuts, plan, type Fit, type Moment, type Planned, type Work } from './plan';
-import { asGrid, BITS, COLOUR, Film, halved, LIGHT, opened, PEOPLE, steps, type Seen } from './record';
+import { asGrid, BITS, COLOUR, Film, LIGHT, opened, PEOPLE, sight, type Seen } from './record';
+import { Scout } from './scout';
 import { FLASH } from './flash';
 import { direct, seeded, units } from './director';
 import { VOICES, type VoiceName } from './fonts';
@@ -45,7 +46,7 @@ const RING = 5;
 const SHUTTER = 1 / 48;
 const MANY = 1200;
 
-export interface StageOptions { host: HTMLElement; video: HTMLVideoElement; song: Song; look: Look; main?: Main; second?: boolean; matteUrl: string | null; facesUrl?: string | null; before?: Node | null; /** What was seen of this video the last time. */ record?: Film | null; onDead?: (why: string) => void }
+export interface StageOptions { host: HTMLElement; video: HTMLVideoElement; song: Song; look: Look; main?: Main; second?: boolean; matteUrl: string | null; facesUrl?: string | null; before?: Node | null; /** What was seen of this video the last time. */ record?: Film | null; /** The film can be looked at before its time (src/page/ahead.ts). */ ahead?: boolean; onDead?: (why: string) => void }
 
 export class Stage {
   readonly canvas = document.createElement('canvas');
@@ -73,6 +74,10 @@ export class Stage {
   private matte: Looker<{ mask: ImageBitmap; fine: boolean }> | null = null;
   private faces: Looker<Face[]> | null = null;
   private facesAt = 0;
+  /** Watches what comes next, where the film isn't known. */
+  private scout: Scout | null = null;
+  /** Cards that already begin and end with the film's cuts. */
+  private onFilm = new Set<string>();
   private W = 0; private H = 0;
   private ring: Slot[] = [];
   private at = 0; private shown = -1; private frameId = 0; private shownFrame = 0;
@@ -108,6 +113,7 @@ export class Stage {
     this.ears = new Ears(o.video);
     if (o.matteUrl) this.matte = new Looker(o.matteUrl, (d) => (d.mask ? { mask: d.mask, fine: !!d.fine } : null));
     if (o.facesUrl) this.faces = new Looker(o.facesUrl, (d) => d.faces ?? null);
+    if (o.ahead && this.matte && !this.calm) this.scout = new Scout(o.video, this.record, this.matte, this.faces);
     this.canvas.className = 'lv-stage';
     this.canvas.setAttribute('aria-hidden', 'true');
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block;z-index:11';
@@ -143,6 +149,7 @@ export class Stage {
   private recut() {
     const by = this.plannedFor = this.offset, r = this.record;
     this.plans.clear(); this.guesses.clear(); this.tried.clear(); this.lastPlan = null; this.job = null;
+    this.onFilm = new Set(this.uncut.filter((c) => r.covers(c.in + by, c.out + by)).map((c) => c.id));
     this.deck = this.film && r.seen.length ? onCuts(this.uncut, (a, b) => r.between(a + by, b + by).map((c) => c - by), (a, b) => r.covers(a + by, b + by)) : [...this.uncut];
   }
   setLook(look: Look) { this.o.look = look; this.lastInk = null; this.direct(); this.dropScenes(); }
@@ -165,7 +172,7 @@ export class Stage {
     if (this.vfc) this.o.video.cancelVideoFrameCallback(this.vfc);
     this.ro.disconnect();
     this.ears.close();
-    this.matte?.close(); this.faces?.close();
+    this.scout?.close(); this.matte?.close(); this.faces?.close();
     this.canvas.remove();
     this.g.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
@@ -281,17 +288,11 @@ export class Stage {
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, m);
         slot.hasMask = true; this.outline = slot.mask; this.outlineOf = slot.shot; slot.fine = this.fine = got!.fine;
-        if (slot.shot === this.shot && !this.eyes.flashing && this.record.wants(slot.time)) this.record.add(this.sight(slot));
+        if (slot.shot === this.shot && !this.eyes.flashing && this.record.wants(slot.time)) this.record.add(sight(this.eyes, { t: slot.time, leg: slot.leg, cam: slot.cam, bars: Math.max(this.eyes.bars, this.eyes.keepOut), sides: this.eyes.sides }));
       }
       m?.close();
       if (slot.id === id && id > this.shownFrame) { this.shown = index; this.shownFrame = id; }
     }).catch(() => { if (slot.id === id && id > this.shownFrame) { this.shown = index; this.shownFrame = id; } });
-  }
-
-  /** What is to be remembered of this moment. */
-  private sight(slot: Slot): Seen {
-    const e = this.eyes, { cam } = slot;
-    return { t: slot.time, leg: slot.leg, person: steps(e.person.data, BITS.person), light: steps(e.light.data, BITS.light), colours: steps(halved(e.colours, LIGHT.w, LIGHT.h), BITS.colours), faces: e.found.map((f) => ({ ...f })), heads: e.guessed.map((f) => ({ ...f })), cam: { ...cam }, hides: !e.missed && (e.sure > 0.25 || e.people < 0.01), bars: Math.max(e.bars, e.keepOut), sides: e.sides };
   }
 
   /** From where to where the words on the stage reach across the picture, 0..1. */
@@ -471,7 +472,7 @@ export class Stage {
     if (!this.film || this.calm || !this.record.seen.length || !this.matte?.ready || this.tier > 1) return;
     const t0 = performance.now(), by = this.offset, r = this.record, up = (c: Card) => !!this.scenes.get(c.id)?.set;
     if (!this.job) {
-      const c = this.deck.find((c) => c.out > t && c.in < t + 8 && !this.tried.has(c.id) && !up(c));
+      let c = this.deck.find((c) => c.out > t && c.in < t + 8 && !this.tried.has(c.id) && !up(c) && (r.covers(c.in + by, c.out + by) || !this.scout?.expects(c.in + by)));
       if (!c) {
         const near = this.deck.find((c) => c.in > t && c.in < t + 3 && !this.plans.has(c.id) && !this.guesses.has(c.id));
         if (!near || r.between(t + by - 6, t + by).length < 3) return;
@@ -481,6 +482,8 @@ export class Stage {
       }
       this.tried.add(c.id);
       if (!r.covers(c.in + by, c.out + by)) return;
+      // Known only since a moment ago: it begins and ends with the shots now.
+      if (!this.onFilm.has(c.id)) { const i = this.deck.indexOf(c); this.onFilm.add(c.id); this.deck[i] = c = onCuts(this.deck.slice(i, i + 2), (a, b) => r.between(a + by, b + by).map((x) => x - by), (a, b) => r.covers(a + by, b + by))[0]; }
       this.job = { guess: false, card: c, work: plan(c, r.between(c.in + by, c.out + by).map((x) => x - by), (card) => this.fits(card)) };
     }
     // Too late: it has come, and stands as well as could be told then.
@@ -653,6 +656,7 @@ export class Stage {
     // Which cards are on, and soon: songs have a few hundred, a search isn't worth it.
     const goes = (c: Card) => c.out + (this.calm ? 0.2 : leaving(this.calm ? 'develop' : c.loud ? this.kit.hit : this.kit.enter, c.rest));
     if (this.offset !== this.plannedFor) { this.dropScenes(); this.recut(); }
+    if (film && this.tier < 2) this.scout?.tick(this.deck.filter((c) => c.out > t).map((c) => ({ from: c.in + this.offset, to: c.out + this.offset })), this.slowFrames > 30);
     this.ahead(t);
     const soon = this.deck.filter((c) => t > c.in - 2.2 && t < goes(c));
     for (const [k, s] of this.scenes) if (!soon.includes(s.card)) { gl.deleteTexture(s.sheet); this.scenes.delete(k); }
@@ -773,6 +777,6 @@ export class Stage {
     return { film: three(slot.time), words };
   }
   /** For the test bench. */
-  peek() { const c = this.cam; return { ...this.stats, standing: this.standing(), t: this.shown < 0 ? 0 : this.now(this.ring[this.shown]), kit: `${this.kit.name} ${this.kit.paint}${this.kit.duo ? ' duo' : ''}`, cards: this.deck.length, cam: [c.x, c.y, c.s, c.r].map((x) => +x.toFixed(3)), people: this.eyes.people, sure: this.eyes.sure, bars: this.eyes.bars, hue: this.eyes.hue.map((x) => +x.toFixed(2)), quiet: +this.eyes.quiet.toFixed(1), moving: +this.eyes.moving.toFixed(1), pulse: this.ears.pulse, level: this.ears.level }; }
+  peek() { const c = this.cam; return { ...this.stats, scout: this.scout && { ...this.scout.stats, there: this.scout.there }, standing: this.standing(), t: this.shown < 0 ? 0 : this.now(this.ring[this.shown]), kit: `${this.kit.name} ${this.kit.paint}${this.kit.duo ? ' duo' : ''}`, cards: this.deck.length, cam: [c.x, c.y, c.s, c.r].map((x) => +x.toFixed(3)), people: this.eyes.people, sure: this.eyes.sure, bars: this.eyes.bars, hue: this.eyes.hue.map((x) => +x.toFixed(2)), quiet: +this.eyes.quiet.toFixed(1), moving: +this.eyes.moving.toFixed(1), pulse: this.ears.pulse, level: this.ears.level }; }
 }
 export type { VoiceName };
