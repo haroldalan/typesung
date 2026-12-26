@@ -2,8 +2,8 @@
 import type { Settings } from './settings';
 import type { Found } from '../shared/video';
 
-export interface Actions { set(patch: Partial<Settings>): void; nudge(by: number): void; /** "Not this song's lyrics." */ refuse(): void; undo(): void; search(): void; /** Our words on a lyric video, or its own. */ ours(on: boolean): void; /** "This video has its own lyrics." */ theirs(): void; /** This line is heard now. */ begin(line: number): void; redo(): void }
-export interface View { settings: Settings; found: Found | null; nudge: number; why: string | null; unsure: boolean; searching: boolean; /** How many lyrics the listener has refused for this video. */ refused: number; look: string; /** A lyric video: the words are in the picture already. */ written: boolean; /** The listener wants ours on it all the same. */ ours: boolean; /** Its lyrics, but not where it begins. */ nearly: Found | null }
+export interface Actions { set(patch: Partial<Settings>): void; nudge(by: number): void; /** "Not this song's lyrics." */ refuse(): void; undo(): void; search(): void; /** Our words on a lyric video, or its own. */ ours(on: boolean): void; /** "This video has its own lyrics." */ theirs(): void; /** "It has none." */ bare(): void; /** This line is heard now. */ begin(line: number): void; redo(): void }
+export interface View { settings: Settings; found: Found | null; nudge: number; why: string | null; unsure: boolean; searching: boolean; /** How many lyrics the listener has refused for this video. */ refused: number; look: string; /** A lyric video: the words are in the picture already. */ written: boolean; /** The film may have lyrics of its own: the listener is asked. */ asks: boolean; /** The listener wants ours on it all the same. */ ours: boolean; /** Its lyrics, but not where it begins. */ nearly: Found | null }
 
 /** A singer with a line of words passing behind. */
 function icon(): SVGSVGElement {
@@ -58,7 +58,7 @@ export class Controls {
   unmount() { this.line = 0; this.close(); this.button?.remove(); this.button = null; }
   close() { this.host?.remove(); this.host = null; }
   refresh() {
-    if (this.button) { const { settings: s, found, why, written, ours, nearly } = this.view(), own = written && !ours, set = s.on && !found && !own && !!nearly, none = s.on && !found && !set && (own || !!why); this.button.style.opacity = none ? '.5' : ''; this.button.style.setProperty('--lv-dot', set ? '1' : '0'); this.button.title = set ? 'Lyric video: say where the song begins' : none ? `Lyric video: ${own ? 'this one has its own lyrics' : 'no lyrics'}` : 'Lyric video'; }
+    if (this.button) { const { settings: s, found, why, written, asks, ours, nearly } = this.view(), own = written && !ours, wonder = s.on && !!found && asks, set = s.on && !found && !own && !!nearly, none = s.on && !found && !set && (own || !!why); this.button.style.opacity = none ? '.5' : ''; this.button.style.setProperty('--lv-dot', set || wonder ? '1' : '0'); this.button.title = wonder ? 'Lyric video: does this one have its own lyrics?' : set ? 'Lyric video: say where the song begins' : none ? `Lyric video: ${own ? 'this one has its own lyrics' : 'no lyrics'}` : 'Lyric video'; }
     if (this.host) this.draw();
   }
 
@@ -74,9 +74,9 @@ export class Controls {
     this.host.animate?.([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'ease-out' });
   }
   private draw() {
-    const { settings: s, found, nudge, why, unsure, searching, refused, written, ours, nearly } = this.view(), own = written && !ours;
+    const { settings: s, found, nudge, why, unsure, searching, refused, written, asks, ours, nearly } = this.view(), own = written && !ours;
     // The page asks for this whenever the player changes, the mouse coming and going too. Drawn again, buttons would be swapped under the pointer.
-    const now = [JSON.stringify(s), found, nudge, why, unsure, searching, refused, written, ours, nearly, this.line];
+    const now = [JSON.stringify(s), found, nudge, why, unsure, searching, refused, written, asks, ours, nearly, this.line];
     if (now.length === this.drawn.length && now.every((x, i) => x === this.drawn[i])) return;
     this.drawn = now;
     const root = this.host!.shadowRoot!;
@@ -100,6 +100,11 @@ export class Controls {
     less.onclick = () => this.act.nudge(-0.1); more.onclick = () => this.act.nudge(0.1);
     const read = !!found?.lines.some((l) => l.romanized);
     const panel = el('div', { class: `p${s.on ? '' : ' off'}`, role: 'dialog', 'aria-label': 'Lyric video' }, sw('on', s.on, 'Lyric video', () => this.act.set({ on: !s.on })));
+    if (found && asks) {
+      const yes = el('button', { class: 'b y', 'data-k': 'its' }, 'Yes, hide ours'), no = el('button', { class: 'b', 'data-k': 'bare' }, 'No');
+      yes.onclick = () => this.act.theirs(); no.onclick = () => this.act.bare();
+      panel.append(el('div', { class: 'c d' }, el('div', {}, 'Does this video already show its lyrics?')), el('div', { class: 'bs d', style: 'padding:0 16px 12px' }, yes, no));
+    }
     if (found) panel.append(looks);
     if (read) {
       const main = el('div', { class: 'seg d', role: 'radiogroup', 'aria-label': 'Main line' });
@@ -119,7 +124,7 @@ export class Controls {
       if (found.fit === 'marked') from.append(' \u00b7 start marked on ', el('a', { href: 'https://sponsor.ajay.app/', target: '_blank', rel: 'noopener' }, 'SponsorBlock'));
       foot.append(from, el('div', {}, text('wrong', 'Not this song\u2019s lyrics?', () => this.act.refuse()), ...undo));
       if (found.fit === 'hand') foot.append(el('div', {}, text('redo', 'Set the start again', () => this.act.redo())));
-      if (!written) foot.append(el('div', {}, text('its', 'Already in the video?', () => this.act.theirs())));
+      if (!written && !asks) foot.append(el('div', {}, text('its', 'Already in the video?', () => this.act.theirs())));
     } else if (nearly) {
       const at = (this.line = Math.min(this.line, nearly.lines.length - 1)), go = (by: number) => { this.line = at + by; this.draw(); };
       const back = el('button', { 'aria-label': 'The line before', 'data-k': 'prior' }, '\u2039') as HTMLButtonElement, on = el('button', { 'aria-label': 'The next line', 'data-k': 'next' }, '\u203a') as HTMLButtonElement, now = el('button', { class: 'b y', 'data-k': 'now' }, 'Now');

@@ -62,14 +62,17 @@ export class Session {
   private sure = false;
   /** A lyric video: its own words are in the picture. It is left as it is, and nothing is looked up, unless the listener asks for ours. */
   private written = false;
+  /** The film seems to have lyrics of its own, which only the listener can tell; and they were asked, and said no. */
+  private asks = false;
+  private bare = false;
   private ours = false;
   private nudge = 0;
   private stage: Stage | null = null;
   private run = 0;
   private player: HTMLElement | null = null;
   private watchAd: MutationObserver | null = null;
-  private controls = new Controls({ set: (p) => this.set(p), nudge: (d) => this.setNudge(d), refuse: () => void this.refuse(), undo: () => void this.undo(), search: () => void this.search(++this.run, { fresh: true }), ours: (on) => void this.showOurs(on), theirs: () => this.itHasItsOwn(), begin: (line) => void this.begin(line), redo: () => void this.redo() },
-    () => ({ settings: this.settings, found: this.found, nudge: this.nudge, why: this.why, unsure: this.unsure, searching: this.searching, refused: this.refused.length, look: this.look(), written: this.written, ours: this.ours, nearly: this.nearly }));
+  private controls = new Controls({ set: (p) => this.set(p), nudge: (d) => this.setNudge(d), refuse: () => void this.refuse(), undo: () => void this.undo(), search: () => void this.search(++this.run, { fresh: true }), ours: (on) => void this.showOurs(on), theirs: () => this.itHasItsOwn(), bare: () => this.itHasNone(), begin: (line) => void this.begin(line), redo: () => void this.redo() },
+    () => ({ settings: this.settings, found: this.found, nudge: this.nudge, why: this.why, unsure: this.unsure, searching: this.searching, refused: this.refused.length, look: this.look(), written: this.written, asks: this.asks, ours: this.ours, nearly: this.nearly }));
   private guessedStill = false;
 
   async start() {
@@ -115,7 +118,7 @@ export class Session {
     if (!info || run !== this.run) return;
     const [nudge, refused, sure, ours, painted] = await Promise.all([nudgeOf(id), refusedOf(id), sureOf(id), oursOn(id), paintedOn(id)]);
     if (run !== this.run) return;
-    this.info = info; this.nudge = nudge; this.refused = refused; this.sure = sure; this.ours = ours; this.written = readTitle(info.title, info.author).written || painted || IN_THE_SCENE.has(id);
+    this.info = info; this.nudge = nudge; this.refused = refused; this.sure = sure; this.ours = ours; this.written = readTitle(info.title, info.author).written || painted === 'yes' || IN_THE_SCENE.has(id); this.bare = painted === 'no';
     this.player = document.getElementById('movie_player');
     // Switched off, nobody is asked about anything: only the button is there, to switch it on again.
     this.button();
@@ -217,19 +220,21 @@ export class Session {
   }
   private async redo() { if (!this.info || !this.nearly) return; await saveHand(this.info.id, null); this.found = null; this.why = 'no copy fits this video'; this.apply(); }
 
-  /** The film has the lyrics in it: ours step aside, now and the next time. */
+  /** The listener says the film has the lyrics in it: ours step aside, now and the next time. */
   private itHasItsOwn() {
     if (!this.info || this.written) return;
     note('its own words', { video: this.info.id });
-    this.run++; this.written = true; this.ours = false; this.found = null; this.nearly = null; this.why = null; this.unsure = false; this.searching = false; this.watchAd?.disconnect();
-    void savePainted(this.info.id); void saveOurs(this.info.id, false);
+    this.run++; this.written = true; this.asks = false; this.ours = false; this.found = null; this.nearly = null; this.why = null; this.unsure = false; this.searching = false; this.watchAd?.disconnect();
+    void savePainted(this.info.id, 'yes'); void saveOurs(this.info.id, false);
     this.apply();
   }
+  private itHasNone() { if (!this.info) return; this.asks = false; this.bare = true; void savePainted(this.info.id, 'no'); this.controls.refresh(); }
+  /** Never more than a question: a label's notices under a film ("Now playing on ...") come and go like lines, and words taken down by mistake are gone for good. */
   private lookForWords() {
     const v = this.player?.querySelector('video');
-    if (!this.stage || !this.found || !v || v.paused || v.readyState < 3 || document.hidden || this.written || this.ours || this.ad()) return;
+    if (!this.stage || !this.found || !v || v.paused || v.readyState < 3 || document.hidden || this.written || this.asks || this.bare || this.ours || this.ad()) return;
     this.watch ??= new Watch(this.found.lines);
-    try { if (this.watch.look(v, v.currentTime - this.nudge)) this.itHasItsOwn(); } catch { /* no picture to read */ }
+    try { if (this.watch.look(v, v.currentTime - this.nudge)) { note('its own words?', { video: this.info?.id }); this.asks = true; this.controls.refresh(); } } catch { /* no picture to read */ }
   }
 
   /** Our words on a lyric video, or its own again. */
@@ -327,7 +332,7 @@ export class Session {
   private switched() { this.apply(); if (this.settings.on && this.info && !this.found && (!this.why || this.unsure) && !this.searching) void this.search(++this.run); }
   private setNudge(d: number) { if (!this.info) return; this.nudge = Math.round((this.nudge + d) * 10) / 10; void saveNudge(this.info.id, this.nudge); if (this.stage) this.stage.offset = this.nudge; this.controls.refresh(); }
   private leavePage() { this.controls.close(); }
-  private clear() { this.watchAd?.disconnect(); this.offered = false; this.lower(); this.found = null; this.nearly = null; this.why = null; this.info = null; this.unsure = false; this.searching = false; this.refused = []; this.sure = false; this.written = false; this.ours = false; this.controls.unmount(); }
+  private clear() { this.watchAd?.disconnect(); this.offered = false; this.lower(); this.found = null; this.nearly = null; this.why = null; this.info = null; this.unsure = false; this.searching = false; this.refused = []; this.sure = false; this.written = false; this.asks = false; this.bare = false; this.ours = false; this.controls.unmount(); }
   /** Test build: the state of things whenever it changes, and how smoothly it runs. */
   private keepDiary() {
     addEventListener('error', (e) => { if (/extension/.test(e.filename + (e.error?.stack ?? ''))) note('error', { error: String(e.error?.stack ?? e.message) }); });

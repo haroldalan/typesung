@@ -15,9 +15,9 @@ export const saveRefused = (id: string, v: Marks[]) => (v.length ? chrome.storag
 /** Lyric videos the listener wants our words on all the same. */
 export async function oursOn(id: string): Promise<boolean> { return !!(await chrome.storage.local.get(`ours:${id}`))[`ours:${id}`]; }
 export const saveOurs = (id: string, on: boolean) => (on ? chrome.storage.local.set({ [`ours:${id}`]: true }) : chrome.storage.local.remove(`ours:${id}`));
-/** Videos with their lyrics in the picture: seen there, or the listener said so. */
-export async function paintedOn(id: string): Promise<boolean> { return !!(await chrome.storage.local.get(`painted:${id}`))[`painted:${id}`]; }
-export const savePainted = (id: string) => chrome.storage.local.set({ [`painted:${id}`]: true });
+/** Has the video its lyrics in the picture? What the listener said, or null. (`true`, from before they were asked, was only the extension's guess.) */
+export async function paintedOn(id: string): Promise<'yes' | 'no' | null> { const v = (await chrome.storage.local.get(`painted:${id}`))[`painted:${id}`]; return v === 'yes' || v === 'no' ? v : null; }
+export const savePainted = (id: string, said: 'yes' | 'no') => chrome.storage.local.set({ [`painted:${id}`]: said });
 /** How far the video runs behind the song, s, where the listener said where it begins. */
 export async function handOf(id: string): Promise<number | null> { return ((await chrome.storage.local.get(`hand:${id}`))[`hand:${id}`] as number) ?? null; }
 export const saveHand = (id: string, v: number | null) => (v !== null ? chrome.storage.local.set({ [`hand:${id}`]: v }) : chrome.storage.local.remove(`hand:${id}`));
