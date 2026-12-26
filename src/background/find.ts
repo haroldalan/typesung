@@ -12,6 +12,7 @@ import { parseLrc } from './lyrics/lrc';
 import { isLink, linesOf } from './lyrics/unison';
 import { timed, ytm, type Timed } from './lyrics/ytm';
 import { placed, type Align } from '../shared/align';
+import { lateBy, lineUp } from './lineups';
 import { cutsIn, songIn, type Cut } from '../shared/marked';
 import { romanizeLinesDetailed } from './text/romanize';
 import { japaneseAnalyzer } from './text/japanese';
@@ -341,7 +342,10 @@ function called(title: string, names: Name[]): string {
   return near?.t ?? title;
 }
 
-export async function find(info: VideoInfo, captions: { own: Caption[] | null; auto: boolean; sung: boolean; lang: string; /** The player wouldn't give them: a copy that needed them may still fit. */ unread?: boolean } | null, how: { refused?: Marks[]; fresh?: boolean; /** The listener says it is a song. */ sure?: boolean; /** How the video lines up with its release; 'ask': it can be asked. */ align?: Align | 'ask' | null } = {}): Promise<Answer> {
+export async function find(info: VideoInfo, captions: { own: Caption[] | null; auto: boolean; sung: boolean; lang: string; /** The player wouldn't give them: a copy that needed them may still fit. */ unread?: boolean } | null, how: { refused?: Marks[]; fresh?: boolean; /** The listener says it is a song. */ sure?: boolean; /** How the video lines up with its release; 'ask': it can be asked. */ align?: Align | 'ask' | null; /** Without the line-ups carried along: how the rest of the videos fare. */ bare?: boolean } = {}): Promise<Answer> {
+  // One of the most watched: known already, whoever listens, and known to be a song.
+  const carried = how.bare || (how.align && how.align !== 'ask') ? null : lineUp(info.id, info.seconds);
+  if (carried) how = { ...how, align: carried, sure: true };
   const read = readTitle(info.title, info.author);
   if (!how.sure && !mayBeSong(info, read)) return { none: 'not a song' };
   const asking = gather(info, read, how.fresh);
@@ -412,6 +416,8 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
     }
     return { none: copies.length ? 'no copy fits this video' : 'no lyrics found', ...(offer ? { offer } : {}), ...(missed || captions?.unread ? { unsure: true } : {}) };
   }
+  const late = how.bare ? 0 : lateBy(info.id, got.lines);
+  if (late) got = { ...got, lines: moved(got.lines, got.lines.map(() => late)) };
   const lines = finish(got.lines, info.seconds);
   if (lines.length < 4) return { none: 'too few lines' };
   const title = called(got.copy.title, named.names);
