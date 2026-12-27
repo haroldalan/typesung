@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { say, type Status } from '../src/shared/status';
+import { clearCache, isCache, kept, resetAll, sized } from '../src/shared/kept';
 import { pressed, tabToShow } from '../src/background/toolbar';
 
 const st = (o: Partial<Status> = {}): Status => ({ video: true, known: true, song: true, searching: false, found: null, none: false, unsure: false, refused: false, own: false, ...o });
@@ -20,4 +21,16 @@ describe('the toolbar button', () => {
   it('goes to the tab that is playing, in its own window', async () => { const c = browser([{ id: 5, windowId: 1, lastAccessed: 9 }, { id: 6, windowId: 2, audible: true, lastAccessed: 1 }]); await pressed({ id: 1, windowId: 1, url: undefined }); expect(c.tabs.update).toHaveBeenCalledWith(6, { active: true }); expect(c.windows.update).toHaveBeenCalledWith(2, { focused: true }); });
   it('opens YouTube when there is none', async () => { const c = browser([]); await pressed({ id: 1, windowId: 1 }); expect(c.tabs.create).toHaveBeenCalled(); expect(c.action.setPopup).toHaveBeenCalledWith({ tabId: 99, popup: 'popup.html' }); });
   it('prefers the tab used last when none is playing', () => expect(tabToShow([{ id: 1, lastAccessed: 3 }, { id: 2, lastAccessed: 8 }])?.id).toBe(2));
+});
+
+describe('what is kept, and clearing it', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const cache = { 'v12:a': { at: 1, answer: { none: 'x' } }, 'v11:b': { at: 1 }, 'film:a': 'packed', films: [{ id: 'a', size: 6 }], 'dance:a': true, 'painted:s': 'seen', 'painted:old': true, 'matte:slow': 5 };
+  const said = { 'nudge:a': 0.3, 'refused:a': [{}], 'ours:a': true, 'painted:y': 'yes', 'painted:n': 'no', 'hand:a': 2, 'song:a': true };
+  const area = (all: Record<string, unknown>) => ({ all, get: async () => ({ ...all }), remove: vi.fn(async (ks: string[]) => { for (const k of ks) delete all[k]; }), clear: async () => { for (const k of Object.keys(all)) delete all[k]; } });
+  const browser = () => { const c = { local: area({ ...cache, ...said }), sync: area({ settings: { on: true, agreed: true } }) }; vi.stubGlobal('chrome', { storage: c }); return c; };
+  it('tells what was found from what the listener said', () => { for (const [k, v] of Object.entries(cache)) expect(isCache(k, v), k).toBe(true); for (const [k, v] of Object.entries(said)) expect(isCache(k, v), k).toBe(false); });
+  it('clears the cache and leaves what the listener said', async () => { const c = browser(); await clearCache(); expect(c.local.all).toEqual(said); expect(c.sync.all).toHaveProperty('settings'); expect((await kept()).cache).toBe(0); });
+  it('resets everything, the yes too', async () => { const c = browser(); await resetAll(); expect(c.local.all).toEqual({}); expect(c.sync.all).toEqual({}); expect(await kept()).toEqual({ said: 0, cache: 0 }); });
+  it('says sizes plainly', () => expect([0, 12, 2048, 3_670_016].map(sized)).toEqual(['empty', '1 KB', '2 KB', '3.5 MB']));
 });

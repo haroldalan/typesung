@@ -1,5 +1,5 @@
-:root { --bg: #161618; --panel: #262629; --line: #2b2b2e; --off: #6e6e73; --text: #fff; --muted: #a9a9ae; --accent: #fff; --on-accent: #141416; color-scheme: dark; }
-@media (prefers-color-scheme: light) { :root { --bg: #fff; --panel: #f1f1f3; --line: #ebebed; --off: #8a8a8f; --text: #141416; --muted: #5e5e63; --accent: #141416; --on-accent: #fff; color-scheme: light; } }
+:root { --bg: #161618; --panel: #262629; --line: #2b2b2e; --off: #6e6e73; --text: #fff; --muted: #a9a9ae; --accent: #fff; --on-accent: #141416; --bad: #ff8a80; color-scheme: dark; }
+@media (prefers-color-scheme: light) { :root { --bg: #fff; --panel: #f1f1f3; --line: #ebebed; --off: #8a8a8f; --text: #141416; --muted: #5e5e63; --accent: #141416; --on-accent: #fff; --bad: #b3261e; color-scheme: light; } }
 * { box-sizing: border-box; }
 body { margin: 0; width: 320px; padding: 14px 16px 12px; background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, system-ui, "Segoe UI", sans-serif; }
 header { display: flex; align-items: center; gap: 10px; }
@@ -17,7 +17,7 @@ p { margin: 0; overflow-wrap: anywhere; }
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .seg span { display: block; padding: 5px 6px; border-radius: 999px; color: var(--muted); font-weight: 600; cursor: pointer; transition: background .15s, color .15s; }
 .seg input:checked + span { background: var(--accent); color: var(--on-accent); }
-.seg:has(:focus-visible), input[role="switch"]:focus-visible, #act:focus-visible, a:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.seg:has(:focus-visible), input[role="switch"]:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding: 4px 0; cursor: pointer; }
 .hint { color: var(--muted); font-size: 12px; }
 input[role="switch"] { appearance: none; flex: none; position: relative; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--off); cursor: pointer; transition: background .15s; }
@@ -26,6 +26,18 @@ input[role="switch"]:checked { background: var(--accent); }
 input[role="switch"]:checked::after { background: var(--on-accent); transform: translateX(16px); }
 .opening * , .opening *::after { transition: none !important; }
 .off #set { opacity: .45; }
+#storage { position: relative; }
+.kept { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+#kept { display: block; white-space: nowrap; }
+.links { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.links button { padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.links button:hover { color: var(--text); }
+#sure { position: absolute; right: 0; bottom: -4px; left: 0; padding: 12px 14px; border-radius: 12px; background: var(--panel); box-shadow: 0 4px 20px rgb(0 0 0 / .35); font-size: 13px; }
+#sure[hidden] { display: none; }
+#sure > span { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+#sure button { padding: 5px 14px; border: 1px solid var(--off); border-radius: 999px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+#sure #yes { border-color: var(--bad); background: var(--bad); color: var(--bg); }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 footer { display: flex; justify-content: space-between; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 footer a { color: inherit; text-decoration: none; }
 footer a:hover { color: var(--text); text-decoration: underline; }

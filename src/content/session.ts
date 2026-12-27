@@ -84,7 +84,7 @@ export class Session {
     document.addEventListener('yt-navigate-finish', () => void this.arrive());
     // The next video of a playlist, or a premiere starting: the player says so with new media.
     document.addEventListener('loadedmetadata', () => void this.arrive(), true);
-    chrome.storage.onChanged.addListener((c, area) => { if (area === 'sync' && c.settings) { const { exact } = this.settings; this.settings = { ...DEFAULTS, ...(c.settings.newValue as object) }; this.switched(); if (exact !== this.settings.exact && this.settings.on && this.info) void this.search(++this.run, { again: true }); } });
+    chrome.storage.onChanged.addListener((c, area) => { if (area === 'sync' && c.settings) { if (!c.settings.newValue) { this.forget(); return; } const { exact } = this.settings; this.settings = { ...DEFAULTS, ...(c.settings.newValue as object) }; this.switched(); if (exact !== this.settings.exact && this.settings.on && this.info) void this.search(++this.run, { again: true }); } });
     chrome.runtime.onMessage.addListener((m: FromPopup, _s, reply) => {
       if (m?.type === 'status') reply(this.status());
       else if (m?.type === 'sure') void this.itIsASong();
@@ -351,6 +351,8 @@ export class Session {
   /** Switched on during a song nobody was asked about yet: now they are. */
   private switched() { this.apply(); if (this.settings.on && this.info && !this.found && (!this.why || this.unsure) && !this.searching) void this.search(++this.run); }
   private setNudge(d: number) { if (!this.info) return; this.nudge = Math.round((this.nudge + d) * 10) / 10; void saveNudge(this.info.id, this.nudge); if (this.stage) this.stage.offset = this.nudge; this.controls.refresh(); }
+  /** Everything was reset in the popup: this video starts again as for a new listener, and what was seen of it is not written back. */
+  private forget() { if (this.stage) this.stage.record.fresh = false; this.settings = { ...DEFAULTS }; this.run++; this.clear(); void ask('ahead', false); void this.arrive(); }
   private leavePage() { this.controls.close(); }
   private clear() { this.watchAd?.disconnect(); this.ahead = null; this.offered = false; this.lower(); this.found = null; this.nearly = null; this.why = null; this.info = null; this.unsure = false; this.searching = false; this.refused = []; this.sure = false; this.written = false; this.asks = false; this.bare = false; this.ours = false; this.dances = false; this.felt = false; this.controls.unmount(); }
   /** Test build: the state of things whenever it changes, and how smoothly it runs. */

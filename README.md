@@ -95,14 +95,14 @@ An extension installed this way doesn't update itself.
 
 ## How to use it
 
-<img src="assets/popup.png" alt="Typesung's popup during Kesariya: the song and where its lyrics came from, Look, Words behind people, Main line, Romanized beneath and Exact timing" width="300" align="right">
+<img src="assets/popup.png" alt="Typesung's popup during Kesariya: the song and where its lyrics came from, Look, Words behind people, Main line, Romanized beneath, Exact timing and Storage" width="300" align="right">
 
 1. Open a music video on [youtube.com](https://www.youtube.com). Reload the page if it was open before you installed Typesung.
 2. On the first song it says what it sends and to whom, and asks. Press **Turn on**.
 3. The words come up as they're sung. That's all.
 
 - **The button in the player's bar** opens the settings while you watch, with timing in steps of 0.1 seconds.
-- **The popup** (the extension's icon in the toolbar) has the look and line settings and **Exact timing**, and says what's happening on this video. If a song wasn't recognised as one, press **It is a song** there.
+- **The popup** (the extension's icon in the toolbar) has the look and line settings and **Exact timing**, and says what's happening on this video. If a song wasn't recognised as one, press **It is a song** there. **Storage** shows how much is kept, with **Clear cache** and **Reset data**.
 
 <br clear="right">
 

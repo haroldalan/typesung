@@ -25,5 +25,6 @@ The privacy policy's address: Settings, Pages, deploy from `main`, folder `/ (ro
 
 - `npm run typecheck && npm test`
 - `node tools/live/fresh.mjs` (Chrome, as a new listener gets it) and `node tools/live/firefox.mjs shots/firefox V9PVRfjEBTI:60`.
+- `node tools/live/storage.mjs` when anything new is kept: the popup's Clear cache and Reset data must know it (`src/shared/kept.ts`).
 - Firefox is less smooth than Chrome: about 47 frames a second on an M5 Mac, with dips to 14 (2026-12-27). It uses the small people-finder only and doesn't hear the beat.
 - Edge is Chrome's build with the Japanese dictionary unpacked (`wxt.config.ts`): its store refuses a package with compressed files in it. Check with `node tools/live/japanese.mjs edge-mv3`. It has not been tried in Edge itself.

@@ -1,6 +1,6 @@
 {
   "name": "typesung",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "Turns any song on YouTube into a lyric video",

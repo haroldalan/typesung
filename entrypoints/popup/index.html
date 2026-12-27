@@ -25,16 +25,30 @@
         <label><input type="radio" name="look" value="cinema" /><span>Film</span></label>
       </div>
       <label class="row"><span id="behind-label">Words behind people</span><input type="checkbox" role="switch" id="behind" aria-labelledby="behind-label" aria-describedby="behind-hint" /></label>
-      <p class="hint" id="behind-hint">When off, words keep to the clear parts of the picture.</p>
+      <p class="hint" id="behind-hint">When off, words keep clear of them.</p>
       <h2 id="main-label">Main line</h2>
       <div class="seg" role="radiogroup" aria-labelledby="main-label">
         <label><input type="radio" name="main" value="original" /><span>Original</span></label>
         <label><input type="radio" name="main" value="romanized" /><span>Romanized</span></label>
       </div>
       <label class="row"><span id="second"></span><input type="checkbox" role="switch" id="readings" aria-labelledby="second" /></label>
-      <p class="hint">For songs in Korean, Japanese, Hindi, Tamil and other scripts.</p>
+      <p class="hint">For Korean, Japanese, Hindi and other scripts.</p>
       <label class="row"><span id="exact-label">Exact timing</span><input type="checkbox" role="switch" id="exact" aria-labelledby="exact-label" aria-describedby="exact-hint" /></label>
       <p class="hint" id="exact-hint">Asks YouTube Music how the video lines up with the song, using your YouTube sign-in.</p>
+    </section>
+    <section id="storage">
+      <div class="kept">
+        <span><span>Storage</span><span id="kept" class="hint"></span></span>
+        <span class="links">
+          <button id="clear" type="button" title="Lyrics found and notes on videos. Your settings and timings stay.">Clear cache</button>
+          <button id="reset" type="button" title="Your settings, what you set for videos, and the cache">Reset data</button>
+        </span>
+      </div>
+      <div id="sure" role="alertdialog" aria-labelledby="sure-text" hidden>
+        <p id="sure-text"></p>
+        <span><button id="no" type="button">Cancel</button><button id="yes" type="button"></button></span>
+      </div>
+      <span id="done" class="unseen" aria-live="polite"></span>
     </section>
     <footer><a href="https://github.com/haroldalan" target="_blank" rel="noopener noreferrer">Made by Harold Alan</a><span id="version"></span></footer>
     <script type="module" src="./main.ts"></script>
