@@ -8,7 +8,7 @@ There is no account, no analytics, no advertising, and nothing is sent to the de
 
 ## What it reads
 
-On YouTube's video pages: the video's id, title, channel, length, category and captions, and the picture and sound while it plays. When lyrics are up it also looks at the picture up to about 17 seconds before you see it, in what YouTube has already loaded into your browser: nothing more is asked of YouTube for that. The picture is used to find people and faces, so words can stand behind them and stay off faces, and to notice lyrics that are already part of the video. The sound is used to follow the beat. Both happen on your computer. No picture and no sound leaves it, and neither is kept.
+On YouTube's video pages: the video's id, title, channel, length, category and captions, and the picture and sound while it plays. When lyrics are up it also looks at the picture up to about 17 seconds before you see it, in what YouTube has already loaded into your browser: nothing more is asked of YouTube for that. The picture is used to find people and faces, so words can stand behind them and stay off faces, and to notice lyrics that are already part of the video. The sound is used to follow the beat, and to hear whether a song has one to dance to, which decides the lettering. Both happen on your computer. No picture and no sound leaves it, and neither is kept.
 
 Finding faces means finding where a face is. Nobody is recognised.
 
@@ -34,9 +34,11 @@ Like any web request, each one shows your IP address to the service that receive
 
 | Data | Where | How long |
 |:---|:---|:---|
-| Your settings: whether you said yes, on or off, look, main line, the line beneath it and Exact timing | Your browser's sync storage, which your browser may copy to your other devices | Until you remove the extension |
+| Your settings: whether you said yes, on or off, look, whether words may stand behind people, main line, the line beneath it and Exact timing | Your browser's sync storage, which your browser may copy to your other devices | Until you remove the extension |
 | Lyrics found, by video id | This device | A month; a video with no lyrics, a day. About 300 songs at most, the oldest leaving first. Older ones may be shown if the databases can't be reached |
 | For songs you have watched with lyrics on, a rough map of the picture, by video id: when it cuts, where people and faces are, how light it is and what colour. It holds no picture and tells nobody apart. It is used to place the words better the next time | This device | About 6 MB at most, the oldest leaving first |
+| For songs heard to have a steady dance beat, a note of that, by video id. It holds no sound | This device | Until you remove the extension |
+| For Chinese songs, a note that a video was seen to have its own lyrics in the picture, by video id. It holds no picture | This device | Until you remove the extension |
 | If this device is too slow for the better way of finding people in the picture, a note of that | This device | Acted on for a day, then tried again |
 | The timing you set for a video, where you said its song begins, lyrics you said were not the song's, videos you said are songs, videos that have their own lyrics, and those you wanted our words on | This device | Until you undo them or remove the extension |
 
