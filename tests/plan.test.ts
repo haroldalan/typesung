@@ -17,7 +17,7 @@ const moment = (a: number, b: number): Moment => {
   return { shot, hides: false, m: STILL, light, colours: { data: new Float32Array(16 * 9 * 3).fill(0.2), w: 16, h: 9 } };
 };
 const still = () => (x: number, y: number): [number, number] => [x, y];
-const card = (starts: number[], out: number): Card => ({ id: '1.0', line: 1, words: starts.map((s, i) => ({ text: `w${i}`, start: s, end: s + 0.2, light: false, key: !i })), in: starts[0] - LEAD, out, loud: true, repeats: 1, under: starts.map((s, i) => ({ text: `u${i}`, at: s })), timed: true, rest: true });
+const card = (starts: number[], out: number): Card => ({ id: '1.0', line: 1, words: starts.map((s, i) => ({ text: `w${i}`, start: s, end: s + 0.2, light: false, key: !i })), in: starts[0] - LEAD, out, loud: true, repeats: 1, force: 0.6, great: false, under: starts.map((s, i) => ({ text: `u${i}`, at: s })), timed: true, rest: true });
 
 describe('a place for all the time the words are up', () => {
   it('is out of the way of somebody who has yet to walk through it', () => {
@@ -48,6 +48,10 @@ describe('a line and the cuts of the film', () => {
     const cuts = [1, 3.8], d = onCuts([card([0.95, 1.5], 3.95)], (a, b) => cuts.filter((c) => c > a && c <= b), () => true);
     expect(d[0].in).toBe(1); expect(d[0].words[0].start).toBeCloseTo(1 + LEAD); expect(d[0].out).toBe(3.8);
     expect(onCuts([card([0.95, 1.5], 3.95)], () => cuts, () => false)[0].in).toBeCloseTo(0.95 - LEAD);
+  });
+  it('ends a great moment with its shot, once it is read', () => {
+    const cuts = [1.8, 3, 3.9], cut = (great: boolean) => onCuts([{ ...card([0.95, 1.5], 4.6), great }], (a, b) => cuts.filter((c) => c > a && c <= b), () => true)[0];
+    expect(cut(true).out).toBe(3); expect(cut(true).ends).toBe(true); expect(cut(false).out).toBe(4.6);
   });
 });
 

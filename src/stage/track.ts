@@ -124,6 +124,27 @@ export class Tracker {
   }
 }
 
+/** The camera's way as words follow it. A hand trembles and the tracker errs by a pixel or two: letters that copy that seem to shake.
+ *  They stand quite still until the camera has really gone somewhere, and then glide after it. */
+export class Steady {
+  private goal = [0, 0, 1, 0]; private at = [0, 0, 1, 0]; private speed = [0, 0, 0, 0];
+  forget() { this.goal = [0, 0, 1, 0]; this.at = [0, 0, 1, 0]; this.speed = [0, 0, 0, 0]; }
+  /** `cam`: where the camera has gone since the cut; `dt`: seconds of film since the last frame. */
+  step(cam: Cam, dt: number): Cam {
+    const to = [cam.x, cam.y, cam.s, cam.r], t = Math.min(0.1, Math.max(0, dt)), w = 2 / GLIDE, k = Math.exp(-w * t);
+    for (let i = 0; i < 4; i++) {
+      this.goal[i] = Math.max(to[i] - LOOSE[i], Math.min(to[i] + LOOSE[i], this.goal[i]));
+      const off = this.at[i] - this.goal[i], v = (this.speed[i] + w * off) * t;
+      this.speed[i] = (this.speed[i] - w * v) * k; this.at[i] = this.goal[i] + (off + v) * k;
+    }
+    const [x, y, s, r] = this.at; return { x, y, s, r };
+  }
+}
+/** What the camera may do without the words minding: shift in picture heights, size, turn. */
+const LOOSE = [0.014, 0.014, 0.018, 0.014];
+/** Seconds the words take to come after it. */
+const GLIDE = 0.35;
+
 /** The one move most of the points made. */
 function agree(p: [number, number, number, number][]): { cam: Cam; share: number; n: number } | null {
   if (p.length < 6) return null;

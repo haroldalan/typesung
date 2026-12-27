@@ -35,14 +35,17 @@ export function ripe(h: number): { h: number; s: number } {
   return h > 46 && h < 75 ? { h: 46 + (h - 46) * 0.12, s: 0.95 } : h >= 75 && h < 165 ? { h, s: 0.72 } : { h, s: 0.95 };
 }
 
-export function mix(p: Place, paint: Paint, duo: boolean, before: Ink | null): Ink {
+/** `accent`: the song's own colour, a hue. It is the only one its words ever have, and they have it in every shot, but where they would stand on it. */
+export function mix(p: Place, paint: Paint, duo: boolean, before: Ink | null, accent: number | null = null): Ink {
   // The same colour for as long as it can be read: a song doesn't change its mind with every line.
-  if (before && (before.paint === paint || before.paint === 'bone') && reads(before, p) && !(before.dark && !wantsDark(p)) && (before.paint === paint || !p.palette.some((c) => c.much > 0.03))) return before;
-  const dark = wantsDark(p), [uh, us] = toHsl(...p.colour), tone = p.palette[0]?.h ?? 40;
+  const [on, full] = toHsl(...p.colour), comes = accent !== null && paint !== 'bone' && before?.paint === 'bone' && !(full > 0.22 && far(accent, on) < 40);
+  if (before && !comes && (before.paint === paint || before.paint === 'bone') && reads(before, p) && !(before.dark && !wantsDark(p)) && (before.paint === paint || !p.palette.some((c) => c.much > 0.03))) return before;
+  const dark = wantsDark(p), uh = on, us = full, tone = p.palette[0]?.h ?? 40;
   // The white of a film is never white, and its black never black.
   const bone: RGB = dark ? hsl(tone > 38 && tone < 165 ? 28 : tone, 0.3, 0.07) : hsl(tone, 0.32, 0.93);
   // A colour the shot has, but not the one it stands on.
-  const own = p.palette.find((c) => c.much > 0.012 && !(us > 0.22 && far(c.h, uh) < 40));
+  const free = (h: number) => !(us > 0.22 && far(h, uh) < 40);
+  const own = accent === null ? p.palette.find((c) => c.much > 0.012 && free(c.h)) : free(accent) ? { h: accent } : undefined;
   if (paint === 'bone' || !own) return { main: bone, quiet: bone, dark, paint: 'bone' };
   // Darkened, yellow is mud.
   if (dark && own.h > 38 && own.h < 80) return { main: bone, quiet: bone, dark, paint: 'bone' };

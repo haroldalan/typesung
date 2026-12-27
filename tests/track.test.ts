@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apply, back, STILL, TH, chain, Tracker, TW, type Cam } from '../src/stage/track';
+import { Steady, apply, back, STILL, TH, chain, Tracker, TW, type Cam } from '../src/stage/track';
 
 /** A made-up scene with shapes of several sizes, looked at through a camera. */
 const scene = (x: number, y: number) => 0.5 + 0.18 * Math.sin(x * 9 + 2 * Math.sin(y * 5)) + 0.14 * Math.sin(y * 13 + x * 4) + 0.1 * Math.sin(x * 23 - y * 17);
@@ -24,4 +24,16 @@ describe('the camera', () => {
     const { real, told } = run({ x: 0.006, y: 0, s: 1, r: 0 }, 16, (k) => (x, y) => { const c = -0.5 + k * 0.05; return Math.abs(x - c) < 0.22 && y > -0.3 ? 0.5 + 0.4 * Math.sin((x - c) * 40) * Math.sin(y * 30) : null; });
     near(real, told, 0.02);
   });
+});
+
+describe('words after the camera', () => {
+  const PX = 1080, way = (cams: Cam[]) => { const s = new Steady(); return cams.map((c) => s.step(c, 1 / 24)); };
+  const noise = (i: number) => Math.sin(i * 2.9) * 0.6 + Math.sin(i * 1.7 + 1) * 0.4;
+  it('stand quite still while a hand trembles', () => { for (const c of way(Array.from({ length: 120 }, (_, i) => ({ x: noise(i) * 0.01, y: noise(i + 40) * 0.01, s: 1 + noise(i + 9) * 0.01, r: noise(i + 3) * 0.01 })))) { expect(Math.abs(c.x)).toBe(0); expect(Math.abs(c.y)).toBe(0); expect(c.s).toBe(1); expect(Math.abs(c.r)).toBe(0); } });
+  it('go where a pan goes, without a jerk, though it trembles', () => {
+    const p = way(Array.from({ length: 96 }, (_, i) => ({ x: i * 0.005 + noise(i) * 0.004, y: 0, s: 1, r: 0 }))).map((c) => c.x * PX);
+    expect(p[95]).toBeGreaterThan(95 * 0.005 * PX * 0.75);
+    for (let i = 2; i < p.length; i++) { expect(p[i] - p[i - 1]).toBeGreaterThanOrEqual(0); expect(Math.abs(p[i] - 2 * p[i - 1] + p[i - 2])).toBeLessThan(1.5); }
+  });
+  it('begin afresh after a cut', () => { const s = new Steady(); for (let i = 0; i < 30; i++) s.step({ x: i * 0.02, y: 0, s: 1, r: 0 }, 1 / 24); s.forget(); expect(s.step({ x: 0, y: 0, s: 1, r: 0 }, 1 / 24)).toEqual({ x: 0, y: 0, s: 1, r: 0 }); });
 });

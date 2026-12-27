@@ -31,17 +31,21 @@ export interface Want {
   lead: number; hang: boolean; step: boolean;
   /** The outline of the people is known well enough to stand behind them. */
   mayHide: boolean;
+  /** The listener would have nobody in front of the words, nor the words on anybody: they keep to what is free of people. */
+  clear?: boolean;
   loud: boolean;
   /** Well known by now: some of it may be hidden. */
   known: boolean;
+  /** One of the song's great moments: across the frame and behind everybody, if it can be. */
+  great?: boolean;
   /** Room kept beneath for the other writing, px. */
   beneath: number;
   /** The card before, in the same shot. */
   before: { x: number; y: number } | null;
   /** 0..1, the song's own: breaks ties. */
   whim: number;
-  /** No film: the words are the picture. `beside`: something stands in the left half. */
-  alone?: boolean; beside?: boolean;
+  /** No film: the words are the picture. */
+  alone?: boolean;
 }
 
 interface Stack { puts: Put[]; w: number; h: number; size: number; cost: number; rows: number }
@@ -153,16 +157,19 @@ export function judge(s: Shot, a: Want, puts: Put[], opts: { front?: boolean; fa
   const each = a.words.map((t, i) => hidden(s, t, boxes[i]));
   each.forEach((h, i) => { const t = a.words[i]; lost += (h * t.n) / letters; const w = t.light && a.words.length > 2 ? h * 0.8 : h; if (w > worst) worst = w; });
   // A word may lose its end behind a shoulder, not its middle and not most of itself.
-  const most = a.known ? 0.42 : 0.3;
-  const behind = a.mayHide && !opts.front && worst <= most && lost <= (a.known ? 0.3 : 0.2) && onBare(s, boxes) < 0.05;
+  // A great moment is there to be read: it loses the tip of a letter, or stands in front.
+  const most = a.great ? 0.16 : a.known ? 0.42 : 0.3;
+  const behind = a.mayHide && !opts.front && worst <= most && lost <= (a.great ? 0.08 : a.known ? 0.3 : 0.2) && onBare(s, boxes) < 0.05;
   const all = union(boxes);
   let score = 0;
   // Somebody walks about: where they usually are is where they soon will be.
   const soon = over(s.usual, ...s.toPicture(all.x, all.y, all.w, all.h));
   if (behind) score += (lost > 0.015 ? 0.42 - lost * 1.7 : 0) - Math.max(0, soon - lost - 0.15) * 0.8;
   else {
-    score -= onBody(s, boxes) * 1.5 + onFace(s, boxes, 0.08) * 14 + onHead(s, boxes) * 4;
+    score -= onBody(s, boxes) * (a.clear ? 5 : 1.5) + (a.clear ? Math.max(0, Math.max(...boxes.map((b) => onBody(s, [b]))) - 0.04) * 2.5 : 0) + onFace(s, boxes, 0.08) * 14 + onHead(s, boxes) * 4;
     score -= Math.max(0, soon - 0.12) * 1.2;
+    // As large as that, it stays off every face.
+    if (a.great && onFace(s, boxes) > 0.02) score -= 3;
   }
   score -= s.busy(...s.toPicture(all.x, all.y, all.w, all.h)) * 1.1;
   if (a.before && !opts.far) score -= 0.22 * Math.min(1, Math.hypot(all.x + all.w / 2 - a.before.x, all.y + all.h / 2 - a.before.y) / a.H);
@@ -194,9 +201,9 @@ export function remedy(s: Standing, bad: number, stepped: boolean): 'stay' | 'fr
 }
 
 /** The free stretches of the frame, left to right: columns nobody stands in, px. */
-export function gaps(s: Shot, f: Rect): { from: number; to: number; leftOf: boolean; rightOf: boolean }[] {
+export function gaps(s: Shot, f: Rect, some = 0.3): { from: number; to: number; leftOf: boolean; rightOf: boolean }[] {
   const N = 48, taken: boolean[] = [];
-  for (let i = 0; i < N; i++) taken.push(over(s.person, ...s.toPicture(f.x + (i * f.w) / N, f.y + f.h * 0.18, f.w / N, f.h * 0.6)) > 0.3);
+  for (let i = 0; i < N; i++) taken.push(over(s.person, ...s.toPicture(f.x + (i * f.w) / N, f.y + f.h * 0.18, f.w / N, f.h * 0.6)) > some);
   const out: { from: number; to: number; leftOf: boolean; rightOf: boolean }[] = [];
   for (let i = 0; i < N; i++) {
     if (taken[i]) continue;
@@ -213,7 +220,7 @@ export const compose = (s: Shot, a: Want): Setting => settings(s, a).reduce((b, 
 export function settings(s: Shot, a: Want): Setting[] {
   const f = a.frame, mx = Math.max(f.w * 0.045, (f.w - f.h * 2.3) / 2), my = f.h * 0.09, tries: Setting[] = [];
   const safe: Rect = { x: f.x + mx, y: f.y + my, w: f.w - 2 * mx, h: f.h - 2 * my - a.beneath };
-  const free = gaps(s, f), someone = free.length === 0 || free.some((g) => g.leftOf || g.rightOf);
+  const free = a.clear ? [...gaps(s, f, 0.08), ...gaps(s, f)] : gaps(s, f), someone = free.length === 0 || free.some((g) => g.leftOf || g.rightOf);
   /** Bigger is better, up to a point, and too small is no good at all. */
   const size = (k: number) => 0.62 * Math.min(0, Math.log2(k / a.tall)) - (k < a.least ? 2.2 * Math.log2(a.least / k) : 0);
   const add = (puts: Put[], parts: Part[], k: number, how: Setting['how'], bonus: number, o: { front?: boolean; far?: boolean } = {}) => {
@@ -226,8 +233,8 @@ export function settings(s: Shot, a: Want): Setting[] {
   const set = (w: number, h: number, align: Part['align'], tall = a.tall, maxRows = a.beneath ? 2 : undefined) => stack(a.words, w, h, tall, { lead: a.lead, hang: a.hang, align, step: a.step, maxRows, floor });
 
   if (a.alone) {
-    const room = a.beside ? { x: f.x + f.w * 0.53, w: f.w * 0.41 } : { x: f.x + f.w * 0.1, w: f.w * 0.8 }, st = set(room.w, f.h * 0.62, a.beside ? 'left' : 'center', a.tall * 1.15)!;
-    const [puts, parts] = whole(st, a.beside ? room.x : f.x + (f.w - st.w) / 2, f.y + (f.h - st.h - a.beneath) / 2, a.beside ? 'left' : 'center');
+    const st = set(f.w * 0.8, f.h * 0.62, 'center', a.tall * 1.15)!;
+    const [puts, parts] = whole(st, f.x + (f.w - st.w) / 2, f.y + (f.h - st.h - a.beneath) / 2, 'center');
     return [{ puts, parts, size: st.size, behind: false, how: 'stack', score: 0, base: 0, lost: 0 }];
   }
 
@@ -236,7 +243,7 @@ export function settings(s: Shot, a: Want): Setting[] {
     const reach = a.mayHide ? Math.min(f.w * 0.055, (g.to - g.from) * 0.2) : -f.w * 0.012;
     const x0 = Math.max(safe.x, g.from - (g.rightOf ? reach : 0)), x1 = Math.min(safe.x + safe.w, g.to + (g.leftOf ? reach : 0)), w = x1 - x0;
     if (w < f.w * 0.16) continue;
-    for (const align of ['left', 'right'] as const) for (const share of [1, 0.78]) {
+    for (const align of ['left', 'right'] as const) for (const share of a.clear ? [1, 0.78, 0.55] : [1, 0.78]) {
       const st = set(w * share * (someone ? 1 : 0.62), safe.h * 0.82, align);
       if (!st) continue;
       // Up against them, or out by the edge of the frame.
@@ -270,12 +277,13 @@ export function settings(s: Shot, a: Want): Setting[] {
     }
   }
 
-  // Right across the frame, behind everybody.
-  if (a.mayHide) for (const maxRows of [1, 2]) {
-    const st = set(safe.w, safe.h * 0.9, a.step ? 'left' : 'center', a.tall * (a.loud ? 1.3 : 1), maxRows);
-    if (st) for (const [mi, mid] of [0.42, 0.55, 0.3, 0.68].entries()) {
-      const y = Math.max(safe.y, Math.min(safe.y + safe.h - st.h, f.y + mid * f.h - (st.h + a.beneath) / 2)), [puts, parts] = whole(st, f.x + (f.w - st.w) / 2, y, 'center');
-      add(puts, parts, st.size, 'span', (a.loud ? 0.12 : -0.1) - mi * 0.05);
+  // Right across the frame, behind everybody; or where nobody is.
+  // A great moment is looked for in more places, and a little smaller, before it is given up.
+  if (a.mayHide || a.clear) for (const maxRows of [1, 2]) for (const part of a.great ? [1, 0.8, 0.64] : [1]) {
+    const st = set(safe.w * part, safe.h * 0.9, a.step ? 'left' : 'center', a.tall * (a.loud ? 1.3 : 1), maxRows);
+    if (st) for (const [mi, mid] of (a.great ? [0.42, 0.55, 0.3, 0.68, 0.2, 0.82] : [0.42, 0.55, 0.3, 0.68]).entries()) for (const x of part < 1 ? [0.5, 0, 1] : [0.5]) {
+      const y = Math.max(safe.y, Math.min(safe.y + safe.h - st.h, f.y + mid * f.h - (st.h + a.beneath) / 2)), [puts, parts] = whole(st, safe.x + (safe.w - st.w) * x, y, 'center');
+      add(puts, parts, st.size, 'span', (a.great ? 0.24 : a.loud ? 0.12 : -0.1) - mi * 0.05);
     }
   }
 

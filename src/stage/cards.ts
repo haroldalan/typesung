@@ -2,7 +2,7 @@
 // holds what one breath holds, its words come as they are sung, and the next card takes its place.
 // Nothing here draws or reads the page, so the rules can be tested as they are (tests/cards.test.ts).
 import { follows } from './reading';
-import { bare, seeded, units } from './director';
+import { bare, joins, names, seeded, units, type Role } from './director';
 import { light, wordsOf } from './typeset';
 import { paced, ours } from './mainline';
 import type { Line, Look, Word } from './types';
@@ -10,9 +10,11 @@ import type { Line, Look, Word } from './types';
 export interface Said { text: string; start: number; end: number; /** Says little: a, the, ooh, or sung by the others (in brackets). */ light: boolean; /** The word the card is about. */ key: boolean }
 export interface Card {
   id: string; line: number; words: Said[]; in: number; out: number;
-  loud: boolean; /** Sung this often in the song. */ repeats: number;
+  loud: boolean; /** Sung this often in the song. */ repeats: number; /** It says the song's name, which everybody knows who is watching. */ named?: boolean;
   /** The same words in the other writing, small beneath. */
   under: { text: string; at: number }[];
+  /** How far the song has opened up, 0..1, and whether this is one of its great moments (director.ts). */
+  force: number; great: boolean;
   /** Whose singing is known word by word; else it was guessed. */
   timed: boolean;
   /** Nothing follows for a while. */
@@ -23,6 +25,8 @@ export interface Card {
 
 /** Seconds a card's words come before they are sung: the eye needs longer than the ear. */
 export const LEAD = 0.09;
+/** Seconds every word should be up before its card goes, and how far ahead of the singer it may come for that. */
+const READ = 0.5, EARLY = 0.4;
 
 const syllables = (w: string) => { const s = w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); const dense = [...s].filter((c) => /[\u3040-\u9fff\uac00-\ud7af]/.test(c)).length; return dense || Math.max(1, (s.match(/[aeiouyàâäáãåèéêëìíîïòóôöõùúûüæœаеёиоуыэюя]+/g) ?? []).length) + s.length * 0.08; };
 
@@ -86,7 +90,13 @@ export function breaks(words: { text: string; start: number; end: number; light:
   return out;
 }
 
-export function cards(id: string, lines: Line[], loud: boolean[], look: Look): Card[] {
+/** Of a great line, one card is the moment: the one that says the song's name, or else the one with the most to say and the time to say it. */
+export function moment(mine: Card[], line: Line, title: string): Card {
+  const worth = (c: Card) => (names({ ...line, text: c.words.map((w) => w.text).join(' ') }, title) ? 9 : 0) + Math.min(2, c.out - c.in) + Math.min(1.5, c.words.filter((w) => !w.light && !joins(w.text)).reduce((n, w) => n + units(w.text), 0) / 6) + (c.words.every((w) => w.light) ? -9 : 0) + (c === mine[mine.length - 1] ? 0.3 : 0);
+  return mine.reduce((a, b) => (worth(b) > worth(a) ? b : a));
+}
+
+export function cards(id: string, lines: Line[], loud: boolean[], look: Look, roles: Role[] = [], title = ''): Card[] {
   const out: Card[] = [];
   lines.forEach((line, li) => {
     const next = lines[li + 1], { words: times, timed } = sung(line, next), texts = wordsOf(line.text).flatMap(beats);
@@ -98,7 +108,10 @@ export function cards(id: string, lines: Line[], loud: boolean[], look: Look): C
       const others = inside; if (/[)\]]/.test(raw)) inside = false;
       return { raw, text: tidy(raw).replace(/[()\[\]\uff08\uff09]/g, ''), ...at[i], light: light(raw) || others };
     });
-    const room = loud[li] ? (look === 'cinema' ? 20 : ROOM.loud) : ROOM[look === 'cinema' ? 'cinema' : 'bold'];
+    const named = !!title && names(line, title);
+    // What is said quickly is shown by the phrase, not in crumbs: more words, up for longer.
+    const pace = units(line.text) / Math.max(0.6, words[words.length - 1].end - words[0].start), quick = Math.min(1.6, Math.max(1, pace / 11));
+    const room = quick * (loud[li] ? (look === 'cinema' ? 20 : ROOM.loud) : ROOM[look === 'cinema' ? 'cinema' : 'bold']);
     // Now and then a short, slow line is said word by word, each as large as it goes.
     const slow = (words[words.length - 1].end - words[0].start) / words.length;
     const alone = loud[li] && look !== 'cinema' && words.length >= 2 && words.length <= 5 && slow > 0.38 && line.repeats >= 2 && seeded(id + bare(line) + 'alone')() < 0.5;
@@ -110,17 +123,19 @@ export function cards(id: string, lines: Line[], loud: boolean[], look: Look): C
     const foreign = at.filter((_, i) => !ours(texts[i]));
     const read = small.length ? follows(texts.join(''), small) : null, owner = texts.flatMap((w, i) => [...flat(w)].map(() => i));
     const smallAt = read ? read.map((c) => at[owner[Math.min(c, owner.length - 1)]]) : small.length === texts.length ? at : small.length === foreign.length ? foreign : small.length ? paced(line.underWords ?? times, small) ?? small.map(() => ({ start: line.start, end: line.end })) : [];
+    const first = out.length, role = roles[li];
     cuts.forEach((from, k) => {
       const to = cuts[k + 1] ?? words.length, mine = words.slice(from, to), start = mine[0].start, until = to < words.length ? words[to].start : Infinity;
-      const heavy = mine.map((w, i) => ({ i, weight: w.light ? -10 : units(w.text) * 0.5 + (i === mine.length - 1 ? 2 : 0) + (w.end - w.start) * 2 })).sort((a, b) => b.weight - a.weight)[0];
+      const heavy = mine.map((w, i) => ({ i, weight: w.light ? -10 : (joins(w.text) ? -5 : 0) + units(w.text) * 0.5 + (i === mine.length - 1 ? 2 : 0) + (w.end - w.start) * 2 })).sort((a, b) => b.weight - a.weight)[0];
       // Each comes with a word of the large writing, never by itself.
       const beside = (at: number) => mine.reduce((a, b) => (Math.abs(b.start - at) < Math.abs(a.start - at) ? b : a)).start;
       const under = small.map((text, i) => ({ text, at: smallAt[i].start })).filter((s) => (k === 0 || s.at >= start - 0.02) && s.at < until - 0.02).map((s) => ({ text: s.text.replace(/[,;]+$/, ''), at: beside(s.at) }));
       out.push({
-        id: `${li}.${k}`, line: li, in: start - LEAD, out: mine[mine.length - 1].end, loud: loud[li], repeats: line.repeats, under, timed, rest: false,
+        id: `${li}.${k}`, line: li, in: start - LEAD, out: mine[mine.length - 1].end, loud: loud[li], repeats: line.repeats, named, force: role?.force ?? 0.6, great: false, under, timed, rest: false,
         words: mine.map((w, i) => ({ text: i === mine.length - 1 || /[,.]$/.test(w.text) ? trimmed(w.text) || w.text : w.text, start: w.start, end: w.end, light: w.light, key: i === heavy.i })),
       });
     });
+    if (role?.great) moment(out.slice(first), line, title).great = true;
   });
   out.forEach((c, i) => {
     const next = out[i + 1];
@@ -129,6 +144,9 @@ export function cards(id: string, lines: Line[], loud: boolean[], look: Look): C
     if (c.out < c.in + 0.2) c.out = c.in + 0.2;
     // Time to go slowly, without lying over the one that follows.
     c.rest = (next?.in ?? Infinity) - c.out > 0.5;
+    // The last words of a quick line come a little before they are sung, or they are gone before they are read.
+    const first = c.words[0].start;
+    for (let k = c.words.length - 1, by = c.out - READ + LEAD; k > 0; k--, by -= 0.04) { const w = c.words[k]; w.start = Math.min(w.start, Math.max(first, w.start - EARLY, by)); by = Math.min(by, w.start); }
   });
   return out;
 }

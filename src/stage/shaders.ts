@@ -81,7 +81,7 @@ uniform vec4 crop; uniform vec4 maskCrop; uniform float expose; uniform float di
 uniform vec4 pic; // the picture on the stage, without its black bars: nothing is lit outside it
 uniform vec2 px; uniform vec2 softness; // how soft the letters are, behind and in front: px of the stage
 uniform float light; // the light around the words, mean, 0..1
-uniform float lit; uniform float skin; uniform float air; uniform float shine; uniform float dark; uniform float frame;
+uniform float lit; uniform float skin; uniform float air; uniform float shine; uniform float dark; uniform float frame; uniform float drain; // how much of the picture's colour is gone
 ${NOISE}
 // A still picture becomes weather: its own colours, folded over themselves and lit from inside.
 vec3 flow(vec2 u){
@@ -110,10 +110,11 @@ void main(){
  float inside = step(0.,u.x)*step(u.x,1.)*step(0.,u.y)*step(u.y,1.);
  vec3 v = texture(vid,u).rgb;
  v = mix(v, v*v*(3.-2.*v), .22*field);
- vec3 plain = v*max(inside, field);
  if(field>0.) v = mix(v, flow(uv), field);
+ v = mix(v, vec3(luma(v)), drain);
+ vec3 plain = v*max(inside, field);
  v *= max(inside, field);
- vec3 lo = texture(near,uv).rgb, wide = texture(far,uv).rgb;
+ vec3 lo = texture(near,uv).rgb, wide = texture(far,uv).rgb; lo = mix(lo, vec3(luma(lo)), drain); wide = mix(wide, vec3(luma(wide)), drain);
  // The light is taken down around the words, over a wide field and not in their shape.
  float sh = smoothstep(0.,.75,texture(shade,uv).a);
  // Half of it everywhere behind the people, so that no shadow is seen to belong to the letters.

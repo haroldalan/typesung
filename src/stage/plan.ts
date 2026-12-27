@@ -45,7 +45,7 @@ export function* fit(ms: Moment[], want: Want, carry: Carry, quick = false): Wor
   }
   const { set, at } = best!, wrong = ms.filter((m, i) => {
     const boxes = at[i].map((p, w) => inkOf(a.words[w], p)), j = judge(m.shot, a, at[i], { front: !set.behind });
-    return amiss({ behind: set.behind, mayHide: a.mayHide, lost: j.lost, worst: j.worst, face: onFace(m.shot, boxes), bare: onBare(m.shot, boxes), head: onHead(m.shot, boxes), body: onBody(m.shot, boxes), stood: 0.06, near: false }, true);
+    return amiss({ behind: set.behind, mayHide: a.mayHide, lost: j.lost, worst: j.worst, face: onFace(m.shot, boxes), bare: onBare(m.shot, boxes), head: onHead(m.shot, boxes), body: onBody(m.shot, boxes), stood: a.clear ? 0 : a.great ? 0.24 : 0.06, near: false }, true);
   }).length / n;
   return { set, bad: wrong, cost: wrong + (a.loud ? 0.45 : 0.25) * Math.max(0, Math.log2((a.tall * 0.55) / set.size)), under: stands(ms, a, set, at) };
 }
@@ -74,6 +74,9 @@ export function onCuts(deck: Card[], between: (a: number, b: number) => number[]
   });
   out.forEach((c, i) => {
     const next = out[i + 1]?.in ?? Infinity, read = c.words[c.words.length - 1].start + 0.55;
+    // A great moment fills the shot it was made for, and ends with it once it is read: over the next it would only be in the way.
+    const own = c.great && known(read + 0.35, c.out) ? between(read + 0.35, Math.min(next, c.out))[0] : undefined;
+    if (own !== undefined) { c.out = own; c.ends = true; c.rest = false; return; }
     if (!known(c.out - 0.5, c.out + 0.25)) { c.out = Math.min(c.out, next); return; }
     const cut = between(Math.max(read, c.out - 0.5), Math.min(next, c.out + 0.25)).pop();
     if (cut !== undefined) { c.out = cut; c.ends = true; c.rest = false; } else c.out = Math.min(c.out, next);

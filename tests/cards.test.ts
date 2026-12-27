@@ -53,3 +53,24 @@ describe('a reading of Japanese', () => {
   it('is left alone where it does not fit, or there are none', () => { expect(follows('空を見た', ['good', 'morning'])).toBeNull(); expect(follows('하나 둘', ['hana', 'dul'])).toBeNull(); });
 });
 it('sets a typographer’s marks', () => { expect(tidy("don't")).toBe('don’t'); expect(tidy("'cause")).toBe('’cause'); });
+
+describe('a great line', () => {
+  it('has its moment in one card: the one that says the name of the song', () => {
+    const l = { start: 5, end: 11, text: 'carry me over the river to the paper lanterns', words: null, repeats: 3 };
+    const made = cards('g', [l], [true], 'bold', [{ force: 0.9, great: true, worth: 1 }], 'Paper Lanterns');
+    expect(made.filter((c) => c.great)).toHaveLength(1);
+    expect(made.find((c) => c.great)!.words.map((w) => w.text).join(' ')).toContain('paper lanterns');
+    expect(cards('g', [l], [true], 'bold').some((c) => c.great)).toBe(false);
+  });
+});
+
+describe('a line that is said quickly', () => {
+  const quick = (gap: number): Line => { const texts = 'every little number that anybody ever counted over there tonight again'.split(' '); return line(texts.join(' '), 5, 5 + texts.length * gap, { words: texts.map((text, i) => ({ text, start: 5 + i * gap, end: 5 + (i + 1) * gap })) }); };
+  const next = (l: Line) => line('after', l.end + 0.02, l.end + 1);
+  it('is shown by the phrase, with time to read its last word', () => {
+    const fast = quick(0.2), made = cards('q', [fast, next(fast)], [false, false], 'bold').filter((c) => c.line === 0), slow = quick(0.6), calm = cards('q', [slow, next(slow)], [false, false], 'bold').filter((c) => c.line === 0);
+    expect(made.length).toBeLessThan(calm.length);
+    for (const c of made) { if (c.out - c.in > 0.9) expect(c.out - (c.words[c.words.length - 1].start - LEAD)).toBeGreaterThan(0.45); c.words.forEach((w, i) => { if (i) expect(w.start).toBeGreaterThanOrEqual(c.words[i - 1].start - 1e-9); }); }
+  });
+  it('never has a word up long before it is sung', () => { const fast = quick(0.2); for (const c of cards('q', [fast, next(fast)], [false, false], 'bold').filter((c) => c.line === 0)) for (const w of c.words) { const own = fast.words!.find((x) => Math.abs(x.end - w.end) < 1e-6)!; expect(own.start - w.start).toBeLessThanOrEqual(0.401); } });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amiss, compose, inkOf, loose, onBare, onFace, remedy, stack, type Rect, type Shot, type Standing, type Type, type Want } from '../src/stage/compose';
+import { amiss, compose, inkOf, loose, onBare, onBody, onFace, remedy, stack, type Rect, type Shot, type Standing, type Type, type Want } from '../src/stage/compose';
 import { alike, anotherShot, dropped, each, grid, headsOf, lifting, looksAt, nearer, whose, type Grid } from '../src/stage/grid';
 
 const W = 1600, H = 900;
@@ -26,6 +26,11 @@ describe('compose', () => {
     // No two words lie on each other.
     for (let i = 0; i < 3; i++) for (let j = 0; j < i; j++) { const p = all[i], q = all[j]; expect(Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x) > 2 && Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y) > 2).toBe(false); }
   });
+  for (const [name, s] of Object.entries(shots)) if (name !== 'a face that fills it') for (const great of [true, false]) it(`${name}: asked to, keeps clear of everybody${great ? ', in a great moment too' : ''}`, () => {
+    const a = want({ mayHide: false, clear: true, great, tall: great ? 330 : 200 }), set = compose(s, a), all = boxes(a, set);
+    expect(set.behind).toBe(false); expect(onBody(s, all)).toBeLessThan(0.06); expect(onFace(s, all)).toBeLessThan(0.02); expect(set.size).toBeGreaterThan(50);
+  });
+  it('asked to keep clear, may still fill a frame nobody is in', () => { const a = want({ mayHide: false, clear: true, great: true, tall: 330 }), all = boxes(a, compose(shot([]), a)); expect(Math.max(...all.map((b) => b.x + b.w)) - Math.min(...all.map((b) => b.x))).toBeGreaterThan(W * 0.6); });
   it('stands in the picture, not on its black bars', () => {
     const frame = { x: 0, y: 130, w: W, h: 640 }, a = want({ frame });
     for (const s of Object.values(shots)) for (const b of boxes(a, compose(s, a))) { expect(b.y).toBeGreaterThanOrEqual(130); expect(b.y + b.h).toBeLessThanOrEqual(770); }
@@ -138,4 +143,11 @@ describe('a line within a shot', () => {
   it('steps in front of a body, once, before it ends', () => { const s = { ...fine, worst: 0.9, lost: 0.6, body: 0.6 }; expect(remedy(s, 0.4, false)).toBe('front'); expect(remedy(s, 0.4, true)).toBe('stay'); expect(remedy(s, 0.6, true)).toBe('part'); });
   it('never steps in front of a face, and does not stay on one', () => { const s = { ...fine, mayHide: false, worst: 0.9, lost: 0.6, face: 0.2, near: true }; expect(remedy(s, 0.25, false)).toBe('stay'); expect(remedy(s, 0.6, false)).toBe('part'); });
   it('leaves a face the outline has missed, though it stands behind the people', () => { const s = { ...fine, face: 0.3, bare: 0.3 }; expect(amiss(s, false)).toBe(true); expect(remedy(s, 0.6, true)).toBe('part'); expect(amiss({ ...fine, face: 0.3 }, false)).toBe(false); });
+});
+
+describe('a great moment', () => {
+  it('is there to be read: hardly any of it is ever behind somebody', () => {
+    for (const [name, s] of Object.entries(shots)) { const a = want({ great: true, tall: 330 }), c = compose(s, a); if (c.behind) expect(c.lost, name).toBeLessThanOrEqual(0.08); }
+  });
+  it('covers no face either', () => { for (const [name, s] of Object.entries(shots)) { const a = want({ great: true, tall: 330 }), c = compose(s, a); if (!c.behind) expect(onFace(s, boxes(a, c)), name).toBeLessThan(0.03); } });
 });

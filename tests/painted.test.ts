@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { held, painted, PH, PW, strokes, Watch, type Held } from '../src/stage/painted';
+import { held, likely, often, painted, PH, PW, strokes, Watch, type Held } from '../src/stage/painted';
 import { FLASH, Flashes, shapes } from '../src/stage/flash';
 import { laid, shiftAt } from '../src/shared/byhand';
 import { steady, STEADY, type Ink } from '../src/stage/ink';
@@ -22,6 +22,14 @@ describe('lyrics painted into the film', () => {
     const run = (y: number | null) => { const w = new Watch(sung); let t = 0; (w as any).grab = () => frame(Math.floor(t / 3), y); for (; t < 119; t += 0.15) if (w.look(null as any, t)) return t; return w.done; };
     expect(run(480)).toBeLessThan(15); expect(run(null)).toBe(true);
   });
+});
+
+describe('small lyrics in the films of Chinese songs', () => {
+  // Two short lines of theirs to one of ours, and nothing in between.
+  const looks = (y: (i: number) => number | null, still = false) => { const f = Array.from({ length: 34 }, (_, i) => frame(still ? 1 : Math.floor(i / 3), i % 3 === 2 && !still ? null : y(i))); return f.slice(4).map((_, i) => held(f[i], f[i + 1], f[i + 4])); };
+  it('are known by coming and going in one place', () => { expect(often(looks(() => 480))).toBe(true); });
+  it('are not a sign that stays, nor strokes all over the picture, nor a bare film', () => { expect(often(looks(() => 480, true))).toBe(false); expect(often(looks((i) => [200, 330, 260, 420, 480, 380][Math.floor(i / 3) % 6]))).toBe(false); expect(often(looks(() => null))).toBe(false); });
+  it('are looked for in Chinese songs only', () => { expect(likely(Array(8).fill('\u6e2c\u8a66\u6587\u5b57'))).toBe(true); expect(likely(Array(8).fill('\u6e2c\u8a66\u306e\u3082\u3058'))).toBe(false); expect(likely(['only testing', 'these words'])).toBe(false); });
 });
 
 describe('where the listener says a song begins', () => {

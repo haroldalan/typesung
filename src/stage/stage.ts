@@ -5,19 +5,20 @@ import { DOWN, FINISH, FULL, MATTE, SCENE, UP, WORD_FS, WORD_VS } from './shader
 import { Ears } from './ears';
 import { Eyes, type Face } from './eyes';
 import { Looker } from './matte';
-import { cards, LEAD, parted, type Card } from './cards';
+import { cards, LEAD, moment, parted, type Card } from './cards';
 import { drift, enter, leave, leaving, REST, type Part as Place, type Pose } from './choreo';
 import { amiss, compose, inkOf, judge, loose, remedy, onBare, onBody, onFace, onHead, type Put, type Rect, type Setting, type Shot, type Standing, type Type, type Want } from './compose';
 import { fit, onCuts, plan, type Fit, type Moment, type Planned, type Work } from './plan';
 import { asGrid, BITS, COLOUR, Film, LIGHT, opened, PEOPLE, sight, type Seen } from './record';
 import { Scout } from './scout';
 import { FLASH } from './flash';
-import { direct, seeded, units } from './director';
+import { direct, nextGreat, roles, seeded, units, type Role } from './director';
 import { VOICES, type VoiceName } from './fonts';
 import { dimmed, mix, reads, steady, type Ink, type Place as Under, type RGB } from './ink';
-import { kitFor, type Enter, type Kit } from './kits';
+import { kitFor, type Enter, type Kit, type Paint } from './kits';
+import { strongest } from './colour';
 import { cast, type Main } from './mainline';
-import { back, carried, chain, STILL, type Cam } from './track';
+import { back, carried, chain, Steady, STILL, type Cam } from './track';
 import { forgetInk, measure, setFont, wordsOf, written, type Measured } from './typeset';
 import { boxed, busyIn, each, grid, lifting, looksAt, nearer, whose, type Box } from './grid';
 import type { Line, Look, Song } from './types';
@@ -28,7 +29,7 @@ interface Word { m: Measured; /** Em of a letter whose capitals are 1 high. */ e
 interface Scene {
   card: Card; kit: Kit; how: Enter;
   words: Word[]; small: Word[]; sheet: WebGLTexture; sheetW: number; sheetH: number;
-  set: Setting | null; smallPuts: Put[]; box: Rect;
+  set: Setting | null; /** Share of it hidden now. */ lost: number; smallPuts: Put[]; box: Rect;
   ink: Ink; shot: number; /** The camera as it was when the card was set, undone. */ undo: Cam;
   /** Behind the people (1) or in front of them (0), and which of the two it is going to. */
   depth: number; behind: boolean;
@@ -38,7 +39,7 @@ interface Scene {
   /** Share of it that lay on somebody when it was set. */ stood: number; /** Has come to the front of somebody in this shot, and stays there. */ stepped: boolean;
   hitAt: number; hit: boolean;
 }
-interface Slot { tex: WebGLTexture; id: number; mask: WebGLTexture; hasMask: boolean; fine: boolean; /** Film time, s. */ time: number; at: number; cam: Cam; step: Cam; shot: number; leg: number }
+interface Slot { tex: WebGLTexture; id: number; mask: WebGLTexture; hasMask: boolean; fine: boolean; /** Film time, s. */ time: number; at: number; /** Where the camera has gone since the cut; the way words follow it, and their last step on it. */ went: Cam; cam: Cam; step: Cam; shot: number; leg: number }
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const RING = 5;
@@ -46,7 +47,7 @@ const RING = 5;
 const SHUTTER = 1 / 48;
 const MANY = 1200;
 
-export interface StageOptions { host: HTMLElement; video: HTMLVideoElement; song: Song; look: Look; main?: Main; second?: boolean; matteUrl: string | null; facesUrl?: string | null; before?: Node | null; /** What was seen of this video the last time. */ record?: Film | null; /** The film can be looked at before its time (src/page/ahead.ts). */ ahead?: boolean; onDead?: (why: string) => void }
+export interface StageOptions { host: HTMLElement; video: HTMLVideoElement; song: Song; look: Look; main?: Main; second?: boolean; /** The words keep clear of people, and never stand behind them. */ clear?: boolean; matteUrl: string | null; facesUrl?: string | null; before?: Node | null; /** What was seen of this video the last time. */ record?: Film | null; /** The film can be looked at before its time (src/page/ahead.ts). */ ahead?: boolean; onDead?: (why: string) => void }
 
 export class Stage {
   readonly canvas = document.createElement('canvas');
@@ -54,6 +55,7 @@ export class Stage {
   offset = 0;
   /** Which writing of a line is large, and whether the other stands beneath. */
   main: Main; second: boolean;
+  private clear: boolean;
   private lines: Line[] = [];
   private deck: Card[] = [];
   /** The cards as the song has them, before they are cut to the film. */
@@ -94,17 +96,23 @@ export class Stage {
   private weather = 0;
   private expose = 1; private dim = 0; /** How far the people stand out of the dimmed picture, in their own light. */ private lift = 0; private dark = 0; private lightHere = 0.3; private kick = 0; private kickWay = 1;
   private stuff = { lit: 0.5, skin: 0.4, air: 0.1, shine: 0.1 };
+  /** The song's one colour, a hue: the film's strongest, as far as it is known when the first coloured word comes. */
+  private accent: number | null = null;
+  private parts: Role[] = [];
+  /** In a great moment: how much of the picture's colour is gone, and how far it has come towards us, 0..1. */
+  private drain = 0; private push = 0;
   private field = 0; private slowFrames = 0; private tier = 0;
   private ro: ResizeObserver;
   private leaving = 0;
   private cutFrame = 0; private seenCut = 0; private cutShown = 0;
   /** Where the camera has gone since the film last cut, and how many shots there have been. */
   private cam: Cam = STILL; private shot = 0;
+  private steady = new Steady(); private follows: Cam = STILL;
   private lastSet: { x: number; y: number; shot: number } | null = null; private lastInk: Ink | null = null;
   private numbers = new Float32Array(MANY * 24); private count = 0;
 
   constructor(private o: StageOptions) {
-    this.main = o.main ?? 'original'; this.second = o.second ?? true;
+    this.main = o.main ?? 'original'; this.second = o.second ?? true; this.clear = o.clear ?? false;
     this.record = o.record ?? new Film();
     this.g = new GL(this.canvas);
     const g = this.g;
@@ -135,14 +143,9 @@ export class Stage {
   private direct() {
     this.lines = this.o.song.lines.map((l) => cast(l, this.main, this.second));
     const song = { ...this.o.song, lines: this.lines };
-    this.kit = kitFor(this.o.song, this.o.look);
-    this.uncut = cards(song.id, this.lines, direct(song, this.o.look), this.o.look);
-    const first = this.uncut[0]?.in ?? 1e9;
-    if (first > 3.6) {
-      // The song's name, before anybody sings.
-      const start = 0.9, words = wordsOf(song.title), key = words.reduce((b, w, i) => (units(w) > units(words[b]) ? i : b), 0);
-      this.uncut.unshift({ id: 'title', line: -1, loud: true, repeats: 1, timed: false, rest: true, in: start, out: Math.min(first - 0.7, 5.2), under: [{ text: song.artist, at: start + 0.5 }], words: words.map((text, i) => ({ text, start: start + LEAD + i * 0.11, end: start + LEAD + (i + 1) * 0.11, light: false, key: i === key && words.length > 1 })) });
-    }
+    this.kit = kitFor(this.o.song, this.o.look); this.accent = null; this.hueOf = -10;
+    const loud = direct(song, this.o.look), parts = this.parts = roles(song, loud);
+    this.uncut = cards(song.id, this.lines, loud.map((l, i) => l || parts[i].great), this.o.look, parts, song.title);
     this.recut();
   }
   /** The deck anew, its lines beginning and ending with the shots where the film is known; places are chosen as each comes near. */
@@ -152,10 +155,12 @@ export class Stage {
     this.onFilm = new Set(this.uncut.filter((c) => r.covers(c.in + by, c.out + by)).map((c) => c.id));
     this.deck = this.film && r.seen.length ? onCuts(this.uncut, (a, b) => r.between(a + by, b + by).map((c) => c - by), (a, b) => r.covers(a + by, b + by)) : [...this.uncut];
   }
-  setLook(look: Look) { this.o.look = look; this.lastInk = null; this.direct(); this.dropScenes(); }
-  setSong(song: Song) { this.o.song = song; this.direct(); this.dropScenes(); }
-  setPicture(p: Song['picture']) { this.o.song.picture = p; this.dropScenes(); this.recut(); }
-  setMain(main: Main, second: boolean) { if (main === this.main && second === this.second) return; this.main = main; this.second = second; this.direct(); this.dropScenes(); }
+  setLook(look: Look) { this.o.look = look; this.lastInk = null; this.direct(); this.dropScenes('look'); }
+  setSong(song: Song) { this.o.song = song; this.direct(); this.dropScenes('song'); }
+  setPicture(p: Song['picture']) { this.o.song.picture = p; this.dropScenes('picture'); this.recut(); }
+  /** Whether the words may stand behind people, or keep clear of them. */
+  setClear(clear: boolean) { if (clear === this.clear) return; this.clear = clear; this.direct(); this.dropScenes('clear'); }
+  setMain(main: Main, second: boolean) { if (main === this.main && second === this.second) return; this.main = main; this.second = second; this.direct(); this.dropScenes('main'); }
 
   /** Fades back to YouTube's own picture, then goes. */
   leave(ms = 350): Promise<void> {
@@ -177,7 +182,7 @@ export class Stage {
     this.g.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 
-  private dropScenes() { this.lastSet = null; for (const s of this.scenes.values()) this.g.gl.deleteTexture(s.sheet); this.scenes.clear(); }
+  private dropScenes(why: string) { if ([...this.scenes.values()].some((x) => x.set)) this.dropped = `${why} at ${this.o.video.currentTime.toFixed(2)}`; this.lastSet = null; for (const s of this.scenes.values()) this.g.gl.deleteTexture(s.sheet); this.scenes.clear(); }
 
   private resize() {
     if (this.dead) return;
@@ -194,7 +199,7 @@ export class Stage {
     const steps = (n: number, from: number) => Array.from({ length: n }, (_, i) => g.target(W / (from << i), H / (from << i)));
     this.t = { back: g.target(W, H), front: g.target(W, H), scene: g.target(W, H), matte: [g.target(W / 2, H / 2, 'mask'), g.target(W / 2, H / 2, 'mask')], chain: steps(6, 2), up: steps(5, 2), words: steps(6, 2), wordsUp: steps(5, 2), bloom: steps(6, 2), bloomUp: steps(5, 2) };
     forgetInk();
-    this.dropScenes(); this.recut();
+    this.dropScenes('size'); this.recut();
   }
 
   /** The part of the picture the stage shows, 0..1 of it: all of it, with black where the shapes differ, as YouTube has it. */
@@ -232,7 +237,7 @@ export class Stage {
     if (v.videoWidth !== this.vw || v.videoHeight !== this.vh) {
       this.vw = v.videoWidth; this.vh = v.videoHeight;
       this.ring.forEach((r) => { gl.deleteTexture(r.tex); gl.deleteTexture(r.mask); });
-      this.ring = Array.from({ length: RING }, () => ({ tex: this.g.texture(gl.LINEAR), id: 0, mask: this.g.texture(gl.LINEAR), hasMask: false, fine: false, time: 0, at: 0, cam: STILL, step: STILL, shot: 0, leg: 0 }));
+      this.ring = Array.from({ length: RING }, () => ({ tex: this.g.texture(gl.LINEAR), id: 0, mask: this.g.texture(gl.LINEAR), hasMask: false, fine: false, time: 0, at: 0, went: STILL, cam: STILL, step: STILL, shot: 0, leg: 0 }));
       this.shown = -1; this.at = 0; this.outline = null;
     }
     const slot = this.ring[this.at];
@@ -253,12 +258,13 @@ export class Stage {
     if (cut && !sought) this.record.cut(lit && time - this.flashFrom >= FLASH ? this.flashFrom : time);
     if (cut || sought) this.leg = this.record.leg();
     // Back to what has been seen: the lines may be cut to it now.
-    if (jump < -1 && this.film) { this.dropScenes(); this.recut(); }
+    if (jump < -1 && this.film) { this.dropScenes('back'); this.recut(); }
     this.stats.eyes += (performance.now() - now * 1000 - this.stats.eyes) * 0.05;
-    if (cut) { this.cutFrame = slot.id; this.eyes.forget(); this.cam = STILL; this.shot++; } else this.cam = chain(this.cam, this.eyes.camera);
+    if (cut) { this.cutFrame = slot.id; this.eyes.forget(); this.cam = STILL; this.steady.forget(); this.shot++; } else this.cam = chain(this.cam, this.eyes.camera);
     this.eyes.remember(dt);
     this.lastGrid = now;
-    slot.cam = this.cam; slot.step = this.eyes.camera; slot.shot = this.shot; slot.leg = this.leg;
+    const was = this.follows; this.follows = cut ? STILL : this.steady.step(this.cam, jump);
+    slot.went = this.cam; slot.cam = this.follows; slot.step = cut ? STILL : chain(back(was), this.follows); slot.shot = this.shot; slot.leg = this.leg;
     const id = slot.id;
     if (cut || sought) this.fresh = true;
     const wants = this.matte?.ready && this.film && this.tier < 2;
@@ -288,7 +294,7 @@ export class Stage {
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, m);
         slot.hasMask = true; this.outline = slot.mask; this.outlineOf = slot.shot; slot.fine = this.fine = got!.fine;
-        if (slot.shot === this.shot && !this.eyes.flashing && this.record.wants(slot.time)) this.record.add(sight(this.eyes, { t: slot.time, leg: slot.leg, cam: slot.cam, bars: Math.max(this.eyes.bars, this.eyes.keepOut), sides: this.eyes.sides }));
+        if (slot.shot === this.shot && !this.eyes.flashing && this.record.wants(slot.time)) this.record.add(sight(this.eyes, { t: slot.time, leg: slot.leg, cam: slot.went, bars: Math.max(this.eyes.bars, this.eyes.keepOut), sides: this.eyes.sides }));
       }
       m?.close();
       if (slot.id === id && id > this.shownFrame) { this.shown = index; this.shownFrame = id; }
@@ -352,7 +358,7 @@ export class Stage {
       const m = measure(written(text, voice), voice), e = 1 / Math.max(0.2, cap(m.text, voice));
       return { m, e, type: null, glyphs: m.letters.map(() => ({ sx: 0, sy: 0, sw: 0, sh: 0, pad: 0, em: tall * e })), at, small: false, key: false, quiet: false, luck: rnd(), ...o };
     };
-    const one = card.words.length === 1, most = (card.loud ? kit.tall : kit.mid) * H;
+    const one = card.words.length === 1, most = this.tall(card) * H;
     const words = card.words.map((w) => {
       const lightly = w.light && !one, key = w.key && !one, voice = lightly ? kit.light : w.key ? kit.key : kit.voice, rel = lightly ? kit.lightSize : key ? kit.keySize : 1;
       const x = make(w.text, voice, Math.min(most * rel * 0.8, H * 0.42), w.start - LEAD, { key: w.key, quiet: lightly });
@@ -363,20 +369,35 @@ export class Stage {
     const small = card.under.map((u) => make(u.text, 'small', H * 0.027, u.at - LEAD, { small: true, quiet: true }));
     return { words, small };
   }
+  /** Tallest capitals of a card, in stage heights: held back until the song opens. */
+  private tall(c: Card) { const { kit } = this; return c.great ? kit.tall * 1.3 : (c.loud ? kit.tall : kit.mid) * (c.force < 0.4 ? 0.86 : 1); }
+  /** Colour belongs to the refrains and what comes after the last verse: the rest is said in the white of the film. */
+  private paintOf(c: Card): Paint { return c.force < 0.6 && !c.great ? 'bone' : this.kit.paint; }
+  /** How a card comes: held back at first, however hard the song hits later. */
+  private howOf(c: Card): Enter { const { kit } = this, how = c.loud ? kit.hit : kit.enter; return this.calm ? 'develop' : c.force < 0.35 && how === 'punch' ? 'rise' : how; }
+  private hueOf = -1;
+  private hue(): number | null {
+    const l = this.record.seen; if (l.length < this.hueOf + 10) return null; this.hueOf = l.length;
+    const every = Math.max(1, Math.floor(l.length / 60)), all: number[] = [];
+    for (let i = 0; i < l.length; i += every) all.push(...opened(l[i].colours, BITS.colours));
+    const best = strongest(all)[0]; return best && best.much > 0.01 ? best.h : null;
+  }
   private build(card: Card): Scene {
     const kit = this.kit, gl = this.g.gl, { words, small } = this.letter(card);
     // Every letter once, on one sheet.
     let sheetW = 0, sheetH = 0;
     for (let shrink = 1; ; shrink *= 0.75) {
-      const SW = Math.min(4096, Math.max(1024, this.W)); let x = 0, y = 0, row = 0;
+      let x = 0, y = 0, row = 0;
+      // Where letters join, a whole word is one of them, and may be wider than the stage.
+      const by = shrink === 1 ? 1 : 0.75, widest = Math.max(0, ...[...words, ...small].flatMap((w) => w.m.letters.map((l, i) => Math.ceil((l.right - l.left) * w.glyphs[i].em * by) + 20))), SW = Math.min(4096, Math.max(1024, this.W, widest));
       for (const w of [...words, ...small]) w.m.letters.forEach((l, i) => {
-        const g = w.glyphs[i]; g.em *= shrink === 1 ? 1 : 0.75; g.pad = 9;
+        const g = w.glyphs[i]; g.em *= by; g.pad = 9;
         g.sw = Math.ceil((l.right - l.left) * g.em + g.pad * 2); g.sh = Math.ceil((l.up + l.down) * g.em + g.pad * 2);
         if (x + g.sw > SW) { x = 0; y += row; row = 0; }
         g.sx = x; g.sy = y; x += g.sw; row = Math.max(row, g.sh);
       });
       sheetW = SW; sheetH = Math.max(1, y + row);
-      if (sheetH <= 3072 || shrink < 0.2) break;
+      if ((sheetH <= 3072 && widest <= SW) || shrink < 0.2) break;
     }
     const paper = new OffscreenCanvas(sheetW, sheetH), c = paper.getContext('2d')!;
     c.fillStyle = '#000'; c.fillRect(0, 0, sheetW, sheetH); c.fillStyle = '#fff';
@@ -386,7 +407,7 @@ export class Stage {
     gl.generateMipmap(gl.TEXTURE_2D);
     const bone: Ink = { main: [1, 1, 1], quiet: [1, 1, 1], dark: false, paint: 'bone' };
     const key = card.words.find((w) => w.key) ?? card.words[0];
-    return { card, kit, how: this.calm ? 'develop' : card.loud ? kit.hit : kit.enter, words, small, sheet, sheetW, sheetH, set: null, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, laid: -10, planned: false, cam: STILL, hard: 0, inkWas: null, turned: 0, ended: Infinity, stood: 0, stepped: false, flipped: -10, seen: false, hitAt: key.start - LEAD, hit: false };
+    return { card, kit, how: this.howOf(card), words, small, sheet, sheetW, sheetH, set: null, lost: 0, smallPuts: [], box: { x: 0, y: 0, w: 0, h: 0 }, ink: bone, shot: 0, undo: STILL, depth: 0, behind: false, bad: 0, laid: -10, planned: false, cam: STILL, hard: 0, inkWas: null, turned: 0, ended: Infinity, stood: 0, stepped: false, flipped: -10, seen: false, hitAt: key.start - LEAD, hit: false };
   }
 
   /** Stage box to picture box, both 0..1, y down. */
@@ -397,14 +418,14 @@ export class Stage {
   private look_(): Shot { const e = this.eyes; return { person: e.person, faces: e.found, heads: e.guessed, usual: e.usual, busy: (...b) => e.busy(...b), toPicture: this.inPicture }; }
 
   private wants(s: { card: Card; words: Word[]; small: Word[] }, frame = this.frame('words')): Want {
-    const { H, eyes, kit } = this, { card } = s, scale = Math.min(1, (frame.w / frame.h) / 1.5), title = card.line < 0;
+    const { H, eyes, kit } = this, { card } = s, scale = Math.min(1, (frame.w / frame.h) / 1.5);
     return {
-      W: this.W, H, frame, words: s.words.map((w) => w.type!), tall: (card.loud ? kit.tall : kit.mid) * H * (0.4 + 0.6 * scale), least: H * (card.loud ? 0.07 : 0.055) * scale,
-      lead: kit.lead, hang: kit.hang, step: kit.step, loud: card.loud, known: card.repeats >= 4 && card.loud,
-      mayHide: this.film && !!this.matte?.ready && this.tier < 2 && !eyes.missed && (eyes.sure > 0.25 || eyes.people < 0.01),
+      W: this.W, H, frame, words: s.words.map((w) => w.type!), tall: this.tall(card) * H * (0.4 + 0.6 * scale), least: H * (card.loud ? 0.07 : 0.055) * scale,
+      lead: kit.lead, hang: kit.hang, step: kit.step, loud: card.loud, great: card.great, known: card.loud && (card.repeats >= 4 || !!card.named),
+      clear: this.clear, mayHide: !this.clear && this.film && !!this.matte?.ready && this.tier < 2 && !eyes.missed && (eyes.sure > 0.25 || eyes.people < 0.01),
       beneath: s.small.length ? H * (0.075 + 0.045 * Math.min(1, Math.floor(card.under.reduce((n, u) => n + u.text.length, 0) / 38))) : 0,
       before: this.lastSet && this.lastSet.shot === this.shot ? this.lastSet : null, whim: seeded(this.o.song.id + card.line)(),
-      alone: !this.film, beside: title && this.o.song.picture === 'still',
+      alone: !this.film,
     };
   }
 
@@ -454,7 +475,7 @@ export class Stage {
   }
   private paint(s: Scene, slot?: Slot, on = this.film ? this.under(s, slot) : undefined) {
     if (!on) { s.ink = mix({ light: 0.22, colour: [0.2, 0.2, 0.2], busy: 0, palette: [] }, 'bone', false, null); this.lastInk = s.ink; return; }
-    const ink = steady(s.ink, mix(on, s.kit.paint, s.kit.duo, this.lastInk), this.last - s.flipped);
+    const ink = steady(s.ink, mix(on, this.paintOf(s.card), s.kit.duo, this.lastInk, this.accent ??= this.paintOf(s.card) === 'bone' ? null : this.hue()), this.last - s.flipped);
     if (ink.dark !== s.ink.dark && s.seen) s.flipped = this.last;
     s.ink = this.lastInk = ink; s.seen = true;
   }
@@ -484,7 +505,7 @@ export class Stage {
       if (!r.covers(c.in + by, c.out + by)) return;
       // Known only since a moment ago: it begins and ends with the shots now.
       if (!this.onFilm.has(c.id)) { const i = this.deck.indexOf(c); this.onFilm.add(c.id); this.deck[i] = c = onCuts(this.deck.slice(i, i + 2), (a, b) => r.between(a + by, b + by).map((x) => x - by), (a, b) => r.covers(a + by, b + by))[0]; }
-      this.job = { guess: false, card: c, work: plan(c, r.between(c.in + by, c.out + by).map((x) => x - by), (card) => this.fits(card)) };
+      this.job = { guess: false, card: c, work: plan(c, c.great ? [] : r.between(c.in + by, c.out + by).map((x) => x - by), (card) => this.fits(card)) };
     }
     // Too late: it has come, and stands as well as could be told then.
     if (up(this.job.card)) { this.job = null; return; }
@@ -494,6 +515,8 @@ export class Stage {
     const { card: c, guess } = this.job, got = step.value; this.job = null;
     if (guess && got) { this.guesses.set(c.id, got[0].fit); return; }
     if (!got || !this.deck.includes(c)) return;
+    // It has to be large, whole, and seen all the time; else it is a line like the others, and is planned as one.
+    if (c.great && (this.room(got[0].fit.set, c) < 0.5 || got[0].fit.bad > 0.15 || (got[0].fit.set.behind && got[0].fit.set.lost > 0.1))) { this.pass(c); this.tried.delete(c.id); return; }
     this.deck.splice(this.deck.indexOf(c), 1, ...got.map((p) => p.card));
     const old = this.scenes.get(c.id); if (old) { this.g.gl.deleteTexture(old.sheet); this.scenes.delete(c.id); }
     for (const { card, fit } of got) {
@@ -501,6 +524,15 @@ export class Stage {
       const p = fit.set.parts, x = Math.min(...p.map((q) => q.x)), y = Math.min(...p.map((q) => q.y));
       this.lastPlan = { x: (x + Math.max(...p.map((q) => q.x + q.w))) / 2, y: (y + Math.max(...p.map((q) => q.y + q.h))) / 2, out: card.out };
     }
+  }
+  /** There is no room in this shot for a great moment: a face fills it. It is kept for a later line. */
+  private pass(c: Card) {
+    const same = (l: number) => (x: Card) => x.line === l, all = [...this.deck, ...this.uncut], L = this.lines;
+    all.filter(same(c.line)).forEach((x) => { x.great = false; });
+    const others = [...new Set(this.uncut.filter((x) => x.great).map((x) => x.line))], i = nextGreat(L, this.parts.map((p) => p.worth), others, L[c.line].start + 12);
+    if (i === null) return;
+    const mine = this.deck.filter(same(i)); if (!mine.length || mine.some((x) => this.tried.has(x.id))) return;
+    const id = moment(mine, L[i], this.o.song.title).id; all.filter((x) => x.id === id).forEach((x) => { x.great = x.loud = true; });
   }
   /** One look at each of the last shots. */
   private lately(t: number): Seen[] { const l = this.record.looks(t - 9, t); return l.filter((s, i) => i === l.length - 1 || s.leg !== l[i + 1].leg).slice(-6); }
@@ -512,7 +544,7 @@ export class Stage {
     const every = Math.max(1, all.length / 7), looks = all.filter((s, i) => !i || i === all.length - 1 || s.leg !== all[i - 1].leg || Math.floor(i / every) !== Math.floor((i - 1) / every));
     const usual = grid(PEOPLE.w, PEOPLE.h), ms: Moment[] = looks.map((s) => { const light = asGrid(s.light, BITS.light, LIGHT); return { shot: { person: asGrid(s.person, BITS.person, PEOPLE), faces: s.faces, heads: s.heads, usual, busy: (...q) => busyIn(light, ...q), toPicture: this.inPicture }, hides: s.hides && !others, m: others ? STILL : r.moved(a, s.t), light, colours: { data: opened(s.colours, BITS.colours), ...COLOUR } }; });
     const frame = this.frame('words', { bars: Math.max(...looks.map((s) => s.bars)), sides: Math.max(...looks.map((s) => s.sides)) }), whole = this.frame(false), last = this.lastPlan;
-    const want: Want = { ...this.wants({ card, ...this.letter(card) }, frame), mayHide: true, before: last && card.in - last.out < 1.5 && !r.between(last.out + this.offset - 0.05, a).length ? last : null };
+    const want: Want = { ...this.wants({ card, ...this.letter(card) }, frame), mayHide: !this.clear, before: last && card.in - last.out < 1.5 && !r.between(last.out + this.offset - 0.05, a).length ? last : null };
     return yield* fit(ms, want, (box, m) => carried(box, m, whole, frame, this.W, this.H), !!others);
   }
 
@@ -543,7 +575,7 @@ export class Stage {
     const want = this.wants(s), view = this.look_(), left = s.card.out - t;
     if (this.film) {
       const at = this.carry(s, slot), puts = s.set!.puts.map((p) => { const [x, y] = at(p.x, p.y); return { x, y, k: p.k }; });
-      const j = judge(view, want, puts, { front: !s.behind }), boxes = puts.map((p, i) => inkOf(want.words[i], p)), face = onFace(view, boxes), head = onHead(view, boxes), foot = s.set!.how === 'foot';
+      const j = judge(view, want, puts, { front: !s.behind }), boxes = puts.map((p, i) => inkOf(want.words[i], p)), face = onFace(view, boxes), head = onHead(view, boxes), foot = s.set!.how === 'foot'; s.lost = s.behind ? j.lost : 0;
       this.stats.face = Math.round((s.behind ? 0 : face) * 100);
       const body = onBody(view, boxes);
       // After a cut they stand on whoever is there now by chance, not by choice.
@@ -576,6 +608,10 @@ export class Stage {
     s.depth += clamp((s.behind ? 1 : 0) - s.depth, -dt / 0.15, dt / 0.15);
   }
 
+  /** 0..1: how much a great moment may make of itself: nothing where its words had to be set small. */
+  private grand(s: Scene) { return this.room(s.set!, s.card) * clamp((0.5 - s.lost) / 0.2); }
+  private room(set: Setting, c: Card) { return set.how === 'foot' ? 0 : clamp((set.size / (this.tall(c) * this.H) - 0.18) / 0.27); }
+
   /** Moves a point as the camera has moved the scene since the card was set, but never quite out of the picture. */
   private carry(s: Scene, slot: Slot, part = 1): (x: number, y: number) => [number, number] {
     if (!this.film || this.calm || slot.shot !== s.shot) return (x, y) => [x, y];
@@ -585,7 +621,7 @@ export class Stage {
   private drawScene(s: Scene, slot: Slot, t: number, layer: 'back' | 'front') {
     const g = this.g, { W, H } = this, { card, kit } = s, set = s.set!;
     const share = layer === 'back' ? (s.depth > 0.004 ? 1 : 0) : 1 - s.depth;
-    const beat = this.calm || !card.loud ? 1 : 1 + this.ears.pulse * 0.012, grow = (when: number) => (this.calm ? 1 : drift(when - card.in, card.loud)) * beat;
+    const grow = (when: number) => (this.calm ? 1 : drift(when - card.in, card.loud));
     const cx = s.box.x + s.box.w / 2, cy = s.box.y + s.box.h / 2, now = this.carry(s, slot), was = this.carry(s, slot, 0.5);
     const [ox, oy] = now(cx, cy), [px, py] = now(cx + 100, cy), turn = Math.atan2(py - oy, px - ox), size = Math.hypot(px - ox, py - oy) / 100;
     const way = cx < W * 0.5 ? -1 : 1, out = card.out;
@@ -654,8 +690,8 @@ export class Stage {
     if (!this.o.video.paused) this.stats.late += (this.o.video.currentTime - slot.time - this.stats.late) * 0.05;
 
     // Which cards are on, and soon: songs have a few hundred, a search isn't worth it.
-    const goes = (c: Card) => c.out + (this.calm ? 0.2 : leaving(this.calm ? 'develop' : c.loud ? this.kit.hit : this.kit.enter, c.rest));
-    if (this.offset !== this.plannedFor) { this.dropScenes(); this.recut(); }
+    const goes = (c: Card) => c.out + (this.calm ? 0.2 : leaving(this.howOf(c), c.rest));
+    if (this.offset !== this.plannedFor) { this.dropScenes('timing'); this.recut(); }
     if (film && this.tier < 2) this.scout?.tick(this.deck.filter((c) => c.out > t).map((c) => ({ from: c.in + this.offset, to: c.out + this.offset })), this.slowFrames > 30);
     this.ahead(t);
     const soon = this.deck.filter((c) => t > c.in - 2.2 && t < goes(c));
@@ -676,7 +712,7 @@ export class Stage {
     for (const s of live) {
       if (!s.set) { if ((slot.shot === this.shot && !this.eyes.flashing) || t > s.card.in + 0.2) this.place(s, slot); else continue; } else this.keep(s, slot, t, dt, freshCut);
       depth = Math.max(depth, s.depth);
-      if (!s.hit && t >= s.hitAt) { s.hit = true; if (s.card.loud && this.o.look !== 'cinema' && !this.calm && t - s.hitAt < 0.2) { this.kick = 1; this.kickWay = -this.kickWay; } }
+      if (!s.hit && t >= s.hitAt) { s.hit = true; if (this.o.look !== 'cinema' && !this.calm && t - s.hitAt < 0.2) { const k = s.card.great ? (s.card.id.includes('/') ? 0 : 1.5 * this.grand(s)) : s.card.loud && s.card.force > 0.65 ? 0.3 : 0; if (k) { this.kick = k; this.kickWay = -this.kickWay; } } }
     }
     const lead = live.filter((s) => s.set && t < s.card.out).pop() ?? live.filter((s) => s.set).pop() ?? null, on = !!lead && t < lead.card.out;
     const lerp = (a: number, b: number, s: number) => a + (b - a) * Math.min(1, dt / s);
@@ -686,8 +722,13 @@ export class Stage {
       if (seen) this.lightHere = lerp(this.lightHere, film ? f.over(f.light, ...at) : 0.25, freshCut ? 0.001 : 0.3);
       const to = ink.dark ? { lit: 0.25, skin: 0.25, air: 0.05, shine: 0 } : ink.paint === 'glow' ? { lit: 0.12, skin: 0.12, air: 0, shine: cinema ? 0.55 : 0.85 } : ink.paint === 'tint' ? { lit: 0.45, skin: 0.22, air: 0.05, shine: 0.2 } : { lit: 0.35, skin: 0.16, air: 0.05, shine: 0.1 };
       this.stuff = to; this.dark = lerp(this.dark, ink.dark ? 1 : 0, lead.turned ? 0.08 : 0.001);
-      if (seen || !on) this.dim = lerp(this.dim, !on ? 0 : !film ? 0.14 : ink.dark ? 0.25 : Math.max(ink.paint === 'glow' ? 0.4 : 0, dimmed(ink, this.under(lead, slot))) * (cinema ? 0.9 : 1), freshCut ? 0.001 : on ? 0.16 : 0.45);
+      if (seen || !on) this.dim = lerp(this.dim, !on ? 0 : !film ? 0.14 : ink.dark ? 0.25 : lead.card.great ? Math.max(0.3 + 0.2 * this.grand(lead), dimmed(ink, this.under(lead, slot))) : Math.max(ink.paint === 'glow' ? 0.4 : 0, dimmed(ink, this.under(lead, slot))) * (cinema ? 0.9 : 1), freshCut ? 0.001 : on ? 0.16 : 0.45);
     } else this.dim = lerp(this.dim, 0, freshCut ? 0.001 : 0.3);
+    const grand = on && lead!.card.great && t >= lead!.words[0].at ? this.grand(lead!) : 0;
+    // The one coloured thing in a picture without colours. White words need no such stage: there the light goes down instead.
+    const bright = lead?.ink.paint !== 'bone' && this.o.look !== 'cinema';
+    this.drain = lerp(this.drain, grand * (bright ? 0.85 : 0.3), grand ? 0.06 : freshCut ? 0.001 : 0.3);
+    this.push = lerp(this.push, this.calm ? 0 : grand, grand ? 1.3 : freshCut ? 0.001 : 0.3);
     this.lift = lerp(this.lift, depth > 0.5 ? 1 : 0, freshCut ? 0.001 : 0.16);
     this.kick *= Math.exp(-dt / 0.085);
     this.field = lerp(this.field, film ? 0 : 1, 0.6);
@@ -721,12 +762,12 @@ export class Stage {
     const f = this.frame(), px1080 = this.H / 1080, blown = Math.max(0, (this.frame(false).h / Math.max(1, this.vh)) * 0.6 - 0.35), beat = this.calm ? 0 : this.ears.pulse, { lit, skin, air, shine } = this.stuff;
     g.to(this.t.scene).use('scene').t('vid', 0, slot.tex).t('near', 1, this.t.up[1].tex).t('far', 2, this.t.up[4].tex).t('matte', 3, this.t.matte[1 - this.flip].tex).t('rough', 4, outline ?? slot.mask).t('back', 5, this.t.back.tex).t('front', 6, this.t.front.tex).t('glow', 7, this.t.wordsUp[3].tex).t('shade', 8, this.t.wordsUp[4].tex)
       .f('crop', ...crop).f('maskCrop', ...maskCrop).f('expose', this.expose).f('dim', this.dim).f('dark', this.dark).f('depth', outline ? depth : 0).f('lift', outline && this.lift > 0.004 ? this.lift : 0).f('field', this.field).f('time', (now % 3600) + this.weather).f('aspect', this.W / this.H).f('accent', ...this.eyes.hue).f('pulse', this.ears.pulse).f('level', this.ears.level)
-      .f('px', 1 / this.W, 1 / this.H).f('softness', film ? blown + 0.75 * px1080 : 0, film ? blown + 0.3 * px1080 : 0).f('light', this.lightHere).f('lit', film ? lit : 0).f('skin', film ? skin : 0).f('air', film ? air : 0).f('shine', shine * (1 + beat * 0.5)).f('frame', this.shownFrame % 997)
+      .f('px', 1 / this.W, 1 / this.H).f('softness', film ? blown + 0.75 * px1080 : 0, film ? blown + 0.3 * px1080 : 0).f('light', this.lightHere).f('lit', film ? lit : 0).f('skin', film ? skin : 0).f('air', film ? air : 0).f('shine', shine * (1 + beat * 0.5)).f('frame', this.shownFrame % 997).f('drain', this.drain)
       .f('pic', f.x / this.W, 1 - (f.y + f.h) / this.H, f.w / this.W, f.h / this.H).f('cover', ...cover.box).f('coverCrop', ...cover.crop).f('coverOn', cover.on).f('gain', this.gain).draw();
     this.blurChain(this.t.scene.tex, this.W, this.H, this.t.bloom, this.t.bloomUp, 0.35);
     const fade = this.leaving ? 1 - clamp((performance.now() - this.leaving) / 300) : clamp((performance.now() - this.born) / 900);
     g.to(null, this.W, this.H).use('finish').t('scene', 0, this.t.scene.tex).t('bloom', 1, this.t.bloomUp[0].tex).t('raw', 2, slot.tex).f('crop', ...crop).f('time', now % 97).f('res', this.W, this.H).f('pulse', this.ears.pulse).f('grain', 1).f('own', this.field).f('fade', fade)
-      .f('punch', 0.03 * this.kick, 0.0035 * this.kick * this.kickWay, 0.002 * this.kick).f('frame', f.x / this.W, 1 - (f.y + f.h) / this.H, f.w / this.W, f.h / this.H).draw();
+      .f('punch', 0.03 * this.kick + 0.05 * this.push, 0.0035 * this.kick * this.kickWay, 0.002 * this.kick).f('frame', f.x / this.W, 1 - (f.y + f.h) / this.H, f.w / this.W, f.h / this.H).draw();
 
     const cost = performance.now() - t0;
     this.stats.frame += (cost - this.stats.frame) * 0.05;
@@ -759,12 +800,15 @@ export class Stage {
     }
     this.sleeve += clamp((show ? 1 : 0) - this.sleeve, -dt / 0.7, dt / 1.1);
     const k = this.sleeve * this.sleeve * (3 - 2 * this.sleeve);
-    const opening = this.deck[0]?.line === -1 && t < (L[0]?.in ?? 0);
     const h = 0.58 * (0.94 + 0.06 * k) * (1 + 0.004 * this.ears.pulse), w = (h * this.H) / this.W;
-    // Beside the title while there is one, else in the middle.
-    const x = opening ? 0.5 - w - 0.035 : 0.5 - w / 2;
-    return { box: [x, 0.5 - h / 2, w, h], crop: this.stillCrop(), on: k };
+    return { box: [0.5 - w / 2, 0.5 - h / 2, w, h], crop: this.stillCrop(), on: k };
   }
+  /** The song has a beat to move to, as far as it was heard. */
+  get dances() { return this.ears.dances; }
+  /** Seconds since the first line was sung; below 0 before it. */
+  get sungFor() { return this.o.video.currentTime - this.offset - (this.uncut[0]?.in ?? 0); }
+  /** No words are up, and none are due in the next second or so. */
+  get rests() { const t = this.o.video.currentTime - this.offset; return !this.deck.some((c) => t > c.in - 1.2 && t < c.out + 1); }
   get quiet() { return this.eyes.quiet; }
   get moving() { return this.eyes.moving; }
   /** Where every word is that can be read now, in parts of the picture; the size its letters are set at, in parts of the frame; and how far it is behind people. For the test bench. */
@@ -777,6 +821,8 @@ export class Stage {
     return { film: three(slot.time), words };
   }
   /** For the test bench. */
-  peek() { const c = this.cam; return { ...this.stats, scout: this.scout && { ...this.scout.stats, there: this.scout.there }, standing: this.standing(), t: this.shown < 0 ? 0 : this.now(this.ring[this.shown]), kit: `${this.kit.name} ${this.kit.paint}${this.kit.duo ? ' duo' : ''}`, cards: this.deck.length, cam: [c.x, c.y, c.s, c.r].map((x) => +x.toFixed(3)), people: this.eyes.people, sure: this.eyes.sure, bars: this.eyes.bars, hue: this.eyes.hue.map((x) => +x.toFixed(2)), quiet: +this.eyes.quiet.toFixed(1), moving: +this.eyes.moving.toFixed(1), pulse: this.ears.pulse, level: this.ears.level }; }
+  /** Why the words that stood were last laid anew, and when. */
+  private dropped = '';
+  peek() { const c = this.cam; return { ...this.stats, dropped: this.dropped, size: [this.W, this.H], beat: +this.ears.beat.toFixed(2), accent: this.accent, drain: +this.drain.toFixed(2), great: this.deck.filter((c) => c.great).map((c) => [+c.in.toFixed(1), +c.out.toFixed(1)]), scout: this.scout && { ...this.scout.stats, there: this.scout.there }, standing: this.standing(), t: this.shown < 0 ? 0 : this.now(this.ring[this.shown]), kit: `${this.kit.name} ${this.kit.paint}${this.kit.duo ? ' duo' : ''}`, cards: this.deck.length, cam: [c.x, c.y, c.s, c.r].map((x) => +x.toFixed(3)), people: this.eyes.people, sure: this.eyes.sure, bars: this.eyes.bars, hue: this.eyes.hue.map((x) => +x.toFixed(2)), quiet: +this.eyes.quiet.toFixed(1), moving: +this.eyes.moving.toFixed(1), pulse: this.ears.pulse, level: this.ears.level }; }
 }
 export type { VoiceName };

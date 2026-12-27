@@ -81,7 +81,7 @@ async function play(w, song, n) {
     const turns = [];
     for (const turn of process.env.TURNS === '1' ? [1] : [1, 2]) {
       await seek(b.quiet, r.spots[n]);
-      const going = b.page.evaluate(async (secs) => { const notes = []; let last = ''; const h = setInterval(() => { const raw = document.documentElement.dataset.lvPeek; if (raw === last) return; last = raw; const p = JSON.parse(raw ?? 'null'); if (p?.standing) notes.push({ film: p.standing.film, words: p.standing.words, pic: p.pic, fps: Math.round(p.fps), ms: +p.frame.toFixed(1), tier: p.tier, planned: p.planned, plan: Math.round(p.plan) }); }, 40); await new Promise((d) => setTimeout(d, secs * 1000)); clearInterval(h); return notes; }, SECS);
+      const going = b.page.evaluate(async (secs) => { const notes = []; let last = ''; const h = setInterval(() => { const raw = document.documentElement.dataset.lvPeek; if (raw === last) return; last = raw; const p = JSON.parse(raw ?? 'null'); if (p?.standing) notes.push({ film: p.standing.film, words: p.standing.words, pic: p.pic, fps: Math.round(p.fps), ms: +p.frame.toFixed(1), tier: p.tier, planned: p.planned, plan: Math.round(p.plan), dropped: p.dropped, size: p.size }); }, 40); await new Promise((d) => setTimeout(d, secs * 1000)); clearInterval(h); return notes; }, SECS);
       for (const k of [0.25, 0.5, 0.8]) { await wait(SECS * 1000 * (k === 0.25 ? 0.25 : k === 0.5 ? 0.23 : 0.28)); fs.mkdirSync(path.join(out, 'play'), { recursive: true }); await b.page.screenshot({ path: path.join(out, 'play', `${song.id}-${n}-${turn}-${k}.jpg`), type: 'jpeg', quality: 72 }).catch(() => {}); }
       turns.push(await going);
     }

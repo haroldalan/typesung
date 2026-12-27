@@ -13,7 +13,7 @@ const ask = async (type: FromPopup['type']): Promise<Status | null> => (tab === 
 function draw() {
   const said = say(status, settings), put = (id: string, t: string) => { if ($(id).textContent !== t) $(id).textContent = t; };
   put('head', said.head); put('more', said.more ?? ''); put('act', said.act?.say ?? ''); $('act').hidden = !said.act; send = said.act?.send ?? null;
-  $<HTMLInputElement>('on').checked = settings.on; $<HTMLInputElement>('readings').checked = settings.readings; $<HTMLInputElement>('exact').checked = settings.exact;
+  $<HTMLInputElement>('on').checked = settings.on; $<HTMLInputElement>('readings').checked = settings.readings; $<HTMLInputElement>('exact').checked = settings.exact; $<HTMLInputElement>('behind').checked = settings.behind;
   for (const r of radios('look')) r.checked = r.value === settings.look;
   for (const r of radios('main')) r.checked = r.value === settings.main;
   put('second', settings.main === 'original' ? 'Romanized beneath' : 'Original beneath');
@@ -26,6 +26,7 @@ document.querySelector('h1')!.textContent = document.title = app.short_name ?? a
 $('version').textContent = app.version;
 $('on').onchange = () => set({ on: $<HTMLInputElement>('on').checked });
 $('readings').onchange = () => set({ readings: $<HTMLInputElement>('readings').checked });
+$('behind').onchange = () => set({ behind: $<HTMLInputElement>('behind').checked });
 $('exact').onchange = () => set({ exact: $<HTMLInputElement>('exact').checked });
 for (const r of radios('look')) r.onchange = () => set({ look: r.value as Settings['look'] });
 for (const r of radios('main')) r.onchange = () => set({ main: r.value as Settings['main'] });

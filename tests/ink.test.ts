@@ -26,6 +26,15 @@ describe('mix', () => {
     expect(mix(place(0.45, 0.15), 'tint', false, dark).dark).toBe(false);
   });
 });
+describe('the song has one colour', () => {
+  it('in every shot, a grey one too, and none where it would stand on itself', () => {
+    const hueOf = (c: RGB) => c[0] > c[2] ? 'warm' : 'cold';
+    for (const h of [180, 220, 300]) expect(hueOf(mix({ ...place(0.2), palette: [{ h, much: 0.2 }] }, 'tint', false, null, 10).main)).toBe('warm');
+    expect(mix({ ...place(0.2), palette: [] }, 'tint', false, null, 10).paint).toBe('tint');
+    const white = mix(place(0.2), 'bone', false, null); expect(mix({ ...place(0.2), palette: [] }, 'tint', false, white, 10).paint).toBe('tint');
+    expect(mix(place(0.3, 0.03, hsl(12, 0.8, 0.3)), 'tint', false, null, 10).paint).toBe('bone');
+  });
+});
 describe('one bright spot', () => {
   const place = { light: 0.25, colour: [0.25, 0.25, 0.25] as [number, number, number], busy: 0.05, palette: [{ h: 240, much: 0.1 }] };
   it('under one word is reckoned with: paler ink, and more taken from the light', () => {

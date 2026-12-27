@@ -54,8 +54,8 @@ export interface Voice {
 const HEAVY = ['BlackHan', 'Dela', 'AnekDeva', 'AnekTamil'], PLAIN = ['SansKR', 'SansJP', 'AnekDeva', 'AnekTamil'], BOOK = ['SerifKR', 'SerifJP', 'AnekDeva', 'AnekTamil'];
 const SANS = 'system-ui, sans-serif', ROMAN = 'Georgia, serif';
 export const VOICES = {
-  /** A poster's capitals: tall, narrow, black. */
-  poster: { family: `${fam('Anton', ...HEAVY)}, Impact, ${SANS}`, weight: 400, letters: 'upper', stretch: 'normal', tracking: -0.008, space: 0.24 },
+  /** A poster's capitals: tall, narrow, black. Anton is so by itself; the typefaces of other scripts have to be asked. */
+  poster: { family: `${fam('Anton', ...HEAVY)}, Impact, ${SANS}`, weight: 800, letters: 'upper', stretch: 'condensed', tracking: -0.008, space: 0.24 },
   /** The same loudness, drawn out wide. */
   wide: { family: `${fam('Grotesk', ...HEAVY)}, "Arial Black", ${SANS}`, weight: 840, letters: 'upper', stretch: 'expanded', tracking: -0.045, space: 0.33 },
   /** Heavy small letters, set tight. */

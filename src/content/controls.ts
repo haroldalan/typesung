@@ -105,7 +105,7 @@ export class Controls {
       yes.onclick = () => this.act.theirs(); no.onclick = () => this.act.bare();
       panel.append(el('div', { class: 'c d' }, el('div', {}, 'Does this video already show its lyrics?')), el('div', { class: 'bs d', style: 'padding:0 16px 12px' }, yes, no));
     }
-    if (found) panel.append(looks);
+    if (found) { const b = sw('behind', s.behind, 'Words behind people', () => this.act.set({ behind: !s.behind })); b.classList.add('d'); panel.append(looks, b); }
     if (read) {
       const main = el('div', { class: 'seg d', role: 'radiogroup', 'aria-label': 'Main line' });
       for (const [k, name] of [['original', 'Original'], ['romanized', 'Romanized']] as const) { const b = el('button', { role: 'radio', 'aria-checked': String(s.main === k), 'data-k': k }, name); b.onclick = () => this.act.set({ main: k }); main.append(b); }
