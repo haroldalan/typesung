@@ -2,6 +2,10 @@
 
 What changed in Typesung, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.1] - 2026-12-27
+
+- **Edge**: the Japanese dictionary is carried unpacked, as Edge's store takes no compressed file inside an extension. Nothing changes in Chrome or Firefox.
+
 ## [0.1.0] - 2026-12-27
 
 The first release, for Chrome, Edge and Firefox 142+.
@@ -16,4 +20,5 @@ The first release, for Chrome, Edge and Firefox 142+.
 - **Asks first**: nothing is looked up before "Turn on". People and faces are found on your computer, and no picture or sound leaves it.
 - In Firefox the motion is a little less smooth, a lighter way of finding people is used, and the look is picked from the words alone.
 
+[0.1.1]: https://github.com/haroldalan/typesung/releases/tag/v0.1.1
 [0.1.0]: https://github.com/haroldalan/typesung/releases/tag/v0.1.0

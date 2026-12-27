@@ -113,7 +113,7 @@ An extension installed this way doesn't update itself.
 - **Many Chinese music videos** already show lyrics. Typesung's appear at first, then step aside once those are noticed. On other videos the button asks you.
 - **Cantonese songs** may get Mandarin readings, or none.
 - **Firefox** is a little less smooth than Chrome, and picks the look from the words alone, not from the beat.
-- **Edge and Windows** haven't been tested yet. Edge gets the same build as Chrome. If something is off there, please [say so](https://github.com/haroldalan/typesung/issues/new/choose).
+- **Edge and Windows** haven't been tested yet. Edge gets nearly the same build as Chrome. If something is off there, please [say so](https://github.com/haroldalan/typesung/issues/new/choose).
 
 ## FAQ
 
