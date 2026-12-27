@@ -9,7 +9,7 @@ export default defineConfig({
     'build:publicAssets': (wxt, files) => { if (wxt.config.browser === 'firefox') files.splice(0, files.length, ...files.filter((f) => !/^matte[\\/](litert|rvm)_/.test(f.relativeDest))); },
   },
   // What Mozilla is sent to build the add-on from: no recordings, test browsers or launch material.
-  zip: { excludeSources: ['.live/**', '.output/**', '.claude/**', '.github/**', 'shots/**', 'launch/**', 'usability/**', 'tools/launch/**', 'tools/score/**', '.env*'] },
+  zip: { excludeSources: ['.live/**', '.output/**', '.claude/**', '.github/**', 'shots/**', 'assets/**', 'launch/**', 'usability/**', 'tools/launch/**', 'tools/score/**', '.env*'] },
   manifest: ({ mode, browser }) => ({
     // Chrome keeps an extension's worker until its version changes: each test build has one of its own.
     ...(mode === 'devkit' ? { version: `0.1.${Math.floor(Date.now() / 86_400_000)}.${Math.floor((Date.now() % 86_400_000) / 2000)}` } : {}),
