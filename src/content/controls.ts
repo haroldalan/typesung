@@ -89,7 +89,7 @@ export class Controls {
       no.onclick = () => { this.close(); this.act.set({ on: false }); };
       root.replaceChildren(el('style', {}, CSS), el('div', { class: 'p a', role: 'dialog', 'aria-label': 'Lyric video' },
         el('div', { class: 'h' }, 'Turn songs into lyric videos?'),
-        el('div', { class: 'c' }, el('div', {}, `To find the words, ${chrome.runtime.getManifest().short_name} sends the video\u2019s ID and the song\u2019s title and artist to YouTube Music and Unison, and the title and artist to LRCLIB if neither has it. To know where the song starts, it sends SponsorBlock a short code that many videos share.`), el('div', {}, 'If you\u2019re signed in, it also uses your sign-in to ask YouTube how the video and song line up. Exact timing, in the popup, turns that off.'), el('div', {}, 'The picture and sound stay on your computer.')),
+        el('div', { class: 'c' }, el('div', {}, `To find the words, ${chrome.runtime.getManifest().short_name} sends the video\u2019s ID and the song\u2019s title and artist to YouTube Music and Unison, and the title and artist to LRCLIB if neither has it. If nobody does, the title, artist and length go to a server run by its maker, which asks NetEase Cloud Music. To know where the song starts, it sends SponsorBlock a short code that many videos share.`), el('div', {}, 'If you\u2019re signed in, it also uses your sign-in to ask YouTube how the video and song line up. Exact timing, in the popup, turns that off.'), el('div', {}, 'The picture and sound stay on your computer.')),
         el('div', { class: 'bs' }, yes, no)));
       if (focus) root.querySelector<HTMLElement>(`[data-k="${focus}"]`)?.focus();
       return;

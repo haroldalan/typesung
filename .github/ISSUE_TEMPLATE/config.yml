@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Privacy policy
+    url: https://haroldalan.github.io/typesung/PRIVACY_POLICY.html
+    about: What the extension reads, keeps and sends where.

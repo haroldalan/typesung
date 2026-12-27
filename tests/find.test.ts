@@ -11,7 +11,7 @@ const has = () => new Response(JSON.stringify([{ trackName: 'Paper Lanterns', ar
 const none = () => new Response('', { status: 404 });
 /** Sites that answer as told: at once, or never. */
 let asked: string[] = [];
-const sites = (lrclib: () => Promise<Response>, unison: () => Promise<Response>, music: (u: string, body: any) => Promise<Response> = async () => new Response('{}')) => { asked = []; vi.stubGlobal('fetch', (u: string, o?: RequestInit) => { asked.push(new URL(u).host); return u.includes('lrclib') ? lrclib() : u.includes('music.youtube') ? music(u, JSON.parse(String(o!.body))) : unison(); }); };
+const sites = (lrclib: () => Promise<Response>, unison: () => Promise<Response>, music: (u: string, body: any) => Promise<Response> = async () => new Response('{}')) => { asked = []; vi.stubGlobal('fetch', (u: string, o?: RequestInit) => { asked.push(new URL(u).host); return u.includes('/v1/lyrics') ? Promise.resolve(new Response('{"candidates":[]}')) : u.includes('lrclib') ? lrclib() : u.includes('music.youtube') ? music(u, JSON.parse(String(o!.body))) : unison(); }); };
 /** YouTube Music with one song, whose lyrics are these. */
 const runs = (t: string) => ({ runs: [{ text: t }] });
 const music = (lines: string[], o: { label?: [string, string]; song?: [string, string]; clock?: string } = {}) => async (u: string, body: any) => new Response(JSON.stringify(

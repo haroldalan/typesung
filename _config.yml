@@ -1,0 +1,11 @@
+# The project's page: https://haroldalan.github.io/typesung/ (index.md) and /PRIVACY_POLICY.html, which the stores link to.
+theme: jekyll-theme-cayman
+title: Typesung
+description: "Play a song on YouTube and its video becomes a lyric video. A free browser extension."
+url: https://haroldalan.github.io
+baseurl: /typesung
+lang: en
+author: Harold Alan
+plugins:
+  - jekyll-seo-tag
+exclude: [src, tests, tools, entrypoints, public, launch, usability, shots, docs, node_modules, package.json, package-lock.json, tsconfig.json, vitest.config.ts, wxt.config.ts]

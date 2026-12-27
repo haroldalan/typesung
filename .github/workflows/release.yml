@@ -1,0 +1,223 @@
+name: Build and Release
+
+# Singable's workflow, for Typesung. docs/releasing.md says what has to be done by hand the first time.
+#  - Push a `v*` tag: checks, builds, creates the GitHub release, submits to all three stores.
+#  - Run it by hand (Actions -> Build and Release -> Run workflow): rebuilds an existing tag and
+#    submits only to the stores you tick. "Dry run" checks the store credentials, uploads nothing
+#    (for Chrome it asks the store for the item's status, so a wrong id fails too).
+# Each store is its own job, so one failing never blocks another. A store that has no listing yet (its
+# id is not among the repository's secrets) is passed over, and the run says so.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to build and submit (e.g. v1.0.0)'
+        required: true
+        type: string
+      chrome:
+        description: 'Submit to the Chrome Web Store'
+        type: boolean
+        default: false
+      firefox:
+        description: 'Submit to Firefox Add-ons'
+        type: boolean
+        default: false
+      edge:
+        description: 'Submit to Edge Add-ons'
+        type: boolean
+        default: false
+      dry_run:
+        description: 'Dry run: only check the store credentials, upload nothing'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  # Edge and Firefox: 4.0.4, which published 4.0.0 to both. Chrome: 6.2.0 on the Chrome Web Store
+  # API v2. 4.0.4's Chrome step talks to API v1.1 (shut down 2026-10-15), sends no valid token
+  # and never checks the replies, so it reported success for 4.0.0 without uploading anything.
+  SUBMIT: npx --yes -p publish-browser-extension@4.0.4 publish-extension
+  SUBMIT_CHROME: npx --yes -p publish-browser-extension@6.2.0 publish-extension
+  DRY_RUN_FLAG: ${{ inputs.dry_run && '--dry-run' || '' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check the tag matches package.json
+        run: |
+          expected="v$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "$expected" ]; then
+            echo "::error::Tag $TAG does not match package.json version ($expected)."
+            exit 1
+          fi
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build the zips
+        run: |
+          npm run zip
+          npm run zip:firefox
+          npm run zip:edge
+
+      - name: Keep the zips for the next jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: zips
+          path: .output/*.zip
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
+
+  github-release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: zips
+          path: .output
+      - name: Release to GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            .output/*-chrome.zip
+            .output/*-firefox.zip
+            .output/*-edge.zip
+          generate_release_notes: true
+
+  chrome:
+    if: github.event_name == 'push' || inputs.chrome
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is it on the Chrome Web Store yet?
+        id: listed
+        env:
+          ID: ${{ secrets.CHROME_EXTENSION_ID }}
+        run: |
+          if [ -n "$ID" ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "::warning::Not submitted to the Chrome Web Store: the CHROME_EXTENSION_ID secret is missing (docs/releasing.md)."; fi
+      - uses: actions/download-artifact@v4
+        if: steps.listed.outputs.yes
+        with:
+          name: zips
+          path: .output
+      - uses: actions/setup-node@v4
+        if: steps.listed.outputs.yes
+        with:
+          node-version: '22'
+      # API v2 accepts the same OAuth client and refresh token as v1.1: trade them for an access
+      # token here and hand it over as a bearer token. The publisher id is on the developer
+      # dashboard, Account (Publisher) settings.
+      - name: Get a Chrome Web Store access token
+        if: steps.listed.outputs.yes
+        env:
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+        run: |
+          if [ -z "$CHROME_PUBLISHER_ID" ]; then
+            echo "::error::The CHROME_PUBLISHER_ID secret is missing (developer dashboard, Account settings)."
+            exit 1
+          fi
+          status=0
+          reply=$(curl -sS -w '\n%{http_code}' https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$CHROME_CLIENT_ID" \
+            --data-urlencode "client_secret=$CHROME_CLIENT_SECRET" \
+            --data-urlencode "refresh_token=$CHROME_REFRESH_TOKEN" \
+            --data-urlencode "grant_type=refresh_token") || status=$?
+          code=${reply##*$'\n'}
+          token=$(printf '%s' "${reply%$'\n'*}" | jq -r '.access_token // empty' 2>/dev/null || true)
+          if [ "$status" -ne 0 ] || [ "$code" != 200 ] || [ -z "$token" ]; then
+            echo "::error::Google refused the Chrome Web Store credentials (HTTP $code): $(printf '%s' "${reply%$'\n'*}" | jq -r '.error_description // .error // empty' 2>/dev/null)"
+            exit 1
+          fi
+          echo "::add-mask::$token"
+          echo "CHROME_SERVICE_ACCOUNT_ACCESS_TOKEN=$token" >> "$GITHUB_ENV"
+      - name: Submit to the Chrome Web Store
+        if: steps.listed.outputs.yes
+        run: $SUBMIT_CHROME $DRY_RUN_FLAG --chrome-zip .output/*-chrome.zip
+        env:
+          CHROME_API_VERSION: v2
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+
+  firefox:
+    if: github.event_name == 'push' || inputs.firefox
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is it on Firefox Add-ons yet?
+        id: listed
+        env:
+          ID: ${{ secrets.FIREFOX_EXTENSION_ID }}
+        run: |
+          if [ -n "$ID" ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "::warning::Not submitted to Firefox Add-ons: the FIREFOX_EXTENSION_ID secret is missing (docs/releasing.md)."; fi
+      - uses: actions/download-artifact@v4
+        if: steps.listed.outputs.yes
+        with:
+          name: zips
+          path: .output
+      - name: Submit to Firefox Add-ons
+        if: steps.listed.outputs.yes
+        run: $SUBMIT $DRY_RUN_FLAG --firefox-zip .output/*-firefox.zip --firefox-sources-zip .output/*-sources.zip
+        env:
+          FIREFOX_EXTENSION_ID: ${{ secrets.FIREFOX_EXTENSION_ID }}
+          FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}
+          FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
+
+  edge:
+    if: github.event_name == 'push' || inputs.edge
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is it on Edge Add-ons yet?
+        id: listed
+        env:
+          ID: ${{ secrets.EDGE_PRODUCT_ID }}
+        run: |
+          if [ -n "$ID" ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "::warning::Not submitted to Edge Add-ons: the EDGE_PRODUCT_ID secret is missing (docs/releasing.md)."; fi
+      - uses: actions/download-artifact@v4
+        if: steps.listed.outputs.yes
+        with:
+          name: zips
+          path: .output
+      - name: Submit to Edge Add-ons
+        if: steps.listed.outputs.yes
+        run: $SUBMIT $DRY_RUN_FLAG --edge-zip .output/*-edge.zip
+        env:
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}

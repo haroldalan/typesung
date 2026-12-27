@@ -95,6 +95,8 @@ addEventListener('message', (e) => {
   port.onmessage = (ev) => { line = line.then(() => (ev.data.light ? drop('asked') : run(ev.data))); };
   seg.initialize().then(async () => {
     port!.postMessage({ ready: true });
+    // Firefox 162 stands still, page and all, for as long as it takes to make the other ready: longer than 16 s.
+    if (import.meta.env.FIREFOX) return;
     // The small one is at work by now. The other takes some seconds to be made ready, and then takes over.
     const slow = (await chrome.storage?.local.get(LATER))?.[LATER];
     if (typeof slow === 'number' && Date.now() - slow < DAY) return;

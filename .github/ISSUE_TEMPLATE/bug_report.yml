@@ -1,0 +1,35 @@
+name: Something isn't working
+description: The words are wrong, late, badly placed, or don't come up
+labels: [bug]
+body:
+  - type: input
+    id: video
+    attributes:
+      label: The video's address
+      placeholder: "https://www.youtube.com/watch?v=…"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and at what time in the video?
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser, its version, and your computer
+      placeholder: "Chrome 157, Windows 11 laptop"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Extension version (in the popup)
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: A screenshot, or anything else
+      description: Please crop out anything personal.

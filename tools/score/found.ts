@@ -1,12 +1,13 @@
 // Does the finder find lyrics for the videos most people play (popular.json)? The finder itself runs here, without a browser: what a
 // listener who is not signed in gets, before captions. Every site's answer is kept in shots/score/kept, so that before and after are asked the same.
+// LIST=shots/x.json: another list. GAP: ms between two questions to YouTube Music.
 //   npx esbuild tools/score/found.ts --bundle --platform=node --format=esm --packages=external --outfile=.live/found.mjs && node .live/found.mjs shots/score/before.json
 import fs from 'node:fs';
 import { keep } from './kept';
 import { find } from '../../src/background/find';
 import { readTitle } from '../../src/shared/names';
-const state = keep();
-const list = JSON.parse(fs.readFileSync('tools/score/popular.json', 'utf8')), rows: any[] = [], queue = [...list], t0 = Date.now(), until = Number(process.env.SECS ?? 90) * 1000;
+const state = keep(Number(process.env.GAP ?? 0));
+const list = JSON.parse(fs.readFileSync(process.env.LIST ?? 'tools/score/popular.json', 'utf8')), rows: any[] = [], queue = [...list], t0 = Date.now(), until = Number(process.env.SECS ?? 90) * 1000;
 await Promise.all(Array.from({ length: 8 }, async () => { while (queue.length && Date.now() - t0 < until) { const v = queue.shift();
   const info = { id: v.id, title: v.title, author: v.by, seconds: v.seconds, category: 'Music', live: false, artistChannel: true, captions: [] } as any;
   const a: any = await find(info, null, {}).catch((e) => ({ none: 'error ' + String(e).slice(0, 80) })), n = readTitle(v.title, v.by);

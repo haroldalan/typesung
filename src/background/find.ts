@@ -1,4 +1,4 @@
-// Finds a song's lyrics, timed to the video playing: YouTube Music's, then Unison's, then LRCLIB's.
+// Finds a song's lyrics, timed to the video playing: YouTube Music's, then Unison's, then LRCLIB's, then NetEase's.
 import type { Line, Word } from '../stage/types';
 import type { Answer, Caption, Credit, Found, VideoInfo } from '../shared/video';
 import type { TrackMeta } from '../shared/types';
@@ -11,6 +11,7 @@ import { artistAcross, titleAcross } from './lyrics/match';
 import { parseLrc } from './lyrics/lrc';
 import { isLink, linesOf } from './lyrics/unison';
 import { timed, ytm, type Timed } from './lyrics/ytm';
+import { netease } from './lyrics/netease';
 import { placed, type Align } from '../shared/align';
 import { lateBy, lineUp } from './lineups';
 import { cutsIn, songIn, type Cut } from '../shared/marked';
@@ -231,7 +232,7 @@ export function captionsAsLyrics(captions: Caption[], info: VideoInfo): Copy['li
 
 const fromMusic = (song: { id: string; title: string; artist: string; seconds: number | null }, t: Timed): Copy => ({ id: song.id, title: song.title, artist: song.artist, seconds: song.seconds, exactVideo: false, score: 0, credit: { name: t.from ? `${t.from} via YouTube Music` : 'YouTube Music', url: `https://music.youtube.com/watch?v=${song.id}` }, lines: t.lines.map((l) => ({ ...l, words: null })) });
 
-interface Gathered { ytm: Copy[]; unison: Copy[]; /** Names the song goes by, its label's first. */ names: Name[]; missed: number }
+interface Gathered { ytm: Copy[]; unison: Copy[]; /** Names the song goes by, its label's first. */ names: Name[]; /** How long YouTube Music's release of it is, lyrics or none. */ release: number | null; missed: number }
 /** Once YouTube Music has the song, Unison gets this much longer, ms: it may know when each word is sung. */
 export const PATIENCE = 1200;
 /** While neither has it, or only Unison: the one still to answer gets this much longer. A site that hangs must not keep the song waiting. */
@@ -270,7 +271,7 @@ const gather = (info: VideoInfo, named: Named, fresh = false) => once(info.id, f
   if (m?.name && !m.lyrics && !got.some((c) => c)) got.push(await quiet(unisonByName(m.name)));
   const song = m?.song, lyrics = m?.lyrics;
   return {
-    names, missed, unison: got.filter((c): c is Copy => !!c),
+    names, missed, release: song?.seconds ?? null, unison: got.filter((c): c is Copy => !!c),
     ytm: song && lyrics ? [fromMusic(song, lyrics)] : [],
   };
 });
@@ -287,6 +288,14 @@ const lastly = (info: VideoInfo, names: Name[], fresh = false) => once(`${info.i
   }
   return { copies, missed };
 });
+
+/** NetEase: the last asked, by the song's name and one length. Its server is told no more than that. */
+const atLast = (info: VideoInfo, name: Name, seconds: number, fresh = false) => once(`${info.id} netease ${Math.round(seconds)}`, fresh, async () => {
+  try { return { copies: (await netease(name.title, name.artists[0] ?? '', seconds)).map((c): Copy => ({ ...c, lines: c.lines.map((l) => ({ ...l, words: null })), exactVideo: false, score: 0, credit: { name: 'NetEase Cloud Music', url: 'https://music.163.com' } })), missed: 0 }; }
+  catch { return { copies: [] as Copy[], missed: 1 }; }
+});
+/** Lengths this close bring the same songs back from NetEase. */
+const ALIKE = 3;
 
 const SPONSOR = 'https://sponsor.ajay.app';
 /** Asked by the first five letters of the id's hash, which many videos share: the site isn't told which one it is. */
@@ -407,6 +416,24 @@ export async function find(info: VideoInfo, captions: { own: Caption[] | null; a
       const lines = captionsAsLyrics(captions.own, info);
       if (lines && !refused(lines) && !translated(lines.map((l) => l.text), captions.lang, copies.filter((c) => sameSong(c, names)))) return { found: await dress({ title: named.names[0].title, artist: named.names[0].artists[0] ?? info.author, lines: finish(lines, info.seconds), fit: 'captions-text', credit: null }, captions.lang) };
     }
+    // By how long the song is in this video, then by how long its release is: that one the captions or the listener can place.
+    const lay = how.align && how.align !== 'ask' ? how.align : null, left = songIn(cuts, info.seconds).reduce((s, x) => s + x.length, 0);
+    const lengths = [lay ? lay.seconds : left, lay ? null : info.seconds, asked.release].filter((s): s is number => !!s).filter((s, i, all) => !all.slice(0, i).some((o) => Math.abs(o - s) <= ALIKE)).slice(0, 2);
+    const netease: Copy[] = [];
+    for (const seconds of lengths) {
+      const more = await atLast(info, names[0], seconds, how.fresh), theirs = allowed(more.copies);
+      missed += more.missed; netease.push(...theirs); copies = copies.concat(theirs);
+      const fits = (): Fitted | null => {
+        if (lay) { const c = choose(theirs, { ...info, seconds, captions: [] }, { ...named, altered: false }, null); const lines = c && c !== 'captions' ? placed(c.copy.lines, lay.stretches) : []; return c && c !== 'captions' && lines.filter((l) => l.text).length >= 4 ? { copy: c.copy, lines, fit: 'aligned' } : null; }
+        const c = around(theirs, info, named, cuts) ?? choose(theirs, info, named, heard) ?? choose(theirs, info, named, heard, true);
+        return c === 'captions' ? null : c;
+      };
+      const c = fits();
+      if (c && !spelled(c)) { got = withWords(c, copies, named); break; }
+    }
+    lastCopies = lastCopies.concat(netease);
+  }
+  if (!got) {
     const from = [allowed(asked.ytm), allowed(asked.unison), lastCopies];
     const near = from.map((cs) => another(cs.filter((c) => !spelled(c)), named)).find(Boolean) ?? from.map((cs) => another(cs, named)).find(Boolean);
     let offer: Found | null = null;
