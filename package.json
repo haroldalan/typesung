@@ -1,9 +1,9 @@
 {
   "name": "typesung",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
-  "description": "Turns any song on YouTube into a lyric video",
+  "description": "Play a music video on YouTube. The lyrics go in behind the singer.",
   "license": "GPL-3.0-only",
   "scripts": {
     "dev": "wxt",

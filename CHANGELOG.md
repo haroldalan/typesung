@@ -2,6 +2,10 @@
 
 What changed in Typesung, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.3] - 2026-12-28
+
+- **A new summary** in the stores and in the browser's list of extensions, in all four languages. Nothing changes in how Typesung works.
+
 ## [0.1.2] - 2026-12-27
 
 - **Storage in the popup**: how much is kept, **Clear cache** for the lyrics found and the notes on videos, and **Reset data** for everything. After a reset Typesung asks again before it looks anything up, in videos already open too.
@@ -24,6 +28,7 @@ The first release, for Chrome, Edge and Firefox 142+.
 - **Asks first**: nothing is looked up before "Turn on". People and faces are found on your computer, and no picture or sound leaves it.
 - In Firefox the motion is a little less smooth, a lighter way of finding people is used, and the look is picked from the words alone.
 
+[0.1.3]: https://github.com/haroldalan/typesung/releases/tag/v0.1.3
 [0.1.2]: https://github.com/haroldalan/typesung/releases/tag/v0.1.2
 [0.1.1]: https://github.com/haroldalan/typesung/releases/tag/v0.1.1
 [0.1.0]: https://github.com/haroldalan/typesung/releases/tag/v0.1.0
